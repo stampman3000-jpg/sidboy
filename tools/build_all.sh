@@ -21,10 +21,8 @@ esac
 build/native/host_sim "$NATIVE" dump >build/params.json
 build/native/host_sim "$NATIVE" test --notes 48,55,60 --playing --block 256
 mkdir -p "$STAGE/VST" "$SKINS"
-python3 "$ROOT/tools/gen_art.py" "$SKINS"
-python3 "$MPC_SDK/tools/gen_ui.py" --params build/params.json --ui "$PROJECT/ui.json" \
-  --out "$SKINS" --assets-dir "$SKINS" --kit-cache "$ROOT/build/kit"
-python3 "$ROOT/tools/group_voice_tabs.py" "$MPC_SDK" "$SKINS"
+python3 "$ROOT/tools/gen_skins.py" "$MPC_SDK" build/params.json "$PROJECT/ui.json" \
+  "$SKINS" "$ROOT/build/kit"
 
 for arch in arm32 arm64; do
     if [[ $arch == arm32 ]]; then

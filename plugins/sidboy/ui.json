@@ -1,18 +1,18 @@
 {
   "style": {
-    "background": "ff101714",
-    "accent": "ffe6aa60",
-    "text": "fff3eedf",
-    "muted": "ffc1ceb9"
+    "background": "ff0b0a0d",
+    "accent": "ffb787fa",
+    "text": "fff1e9fc",
+    "muted": "ffc4b4d5"
   },
   "kit": {
-    "theme": "amber",
-    "accent": "ffe6aa60"
+    "theme": "violet",
+    "accent": "ffb787fa"
   },
   "qlinkGroups": "columns",
   "pages": [
     {
-      "name": "TONE",
+      "name": "EDIT",
       "background": "tone.png",
       "controls": [
         {
@@ -374,7 +374,7 @@
       ]
     },
     {
-      "name": "ARP",
+      "name": "PATTERN",
       "background": "arp.png",
       "controls": [
         {

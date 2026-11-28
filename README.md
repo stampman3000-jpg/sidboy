@@ -8,17 +8,20 @@ to three held notes to the three voices.
 
 ## Play and edit
 
-- **TONE** selects the chip, voice mode and control rate. Use 50 Hz for stepped
+- **PLAY** puts Cutoff, Resonance, Voice 2 Pulse Width and Voice 1 Release on
+  the four Q-Links. Tap a knob to focus it for the data wheel. Select factory
+  patches with the MPC's preset picker.
+- **EDIT** selects the chip, voice mode and control rate. Use 50 Hz for stepped
   modulation or up to 1 kHz for finer changes. Filter mode buttons combine, and
   the three voice buttons route the respective voices into the filter.
 - **VOICE 1–3** share a function key. Enable waveform buttons independently
   to combine them. Ring applies to the triangle component. Ring and hard sync
   use the preceding SID oscillator, in the order 3 → 1 → 2 → 3.
-- **MOD** has two LFOs and a software ADSR. LFOs run freely or follow host
+- **MOD**, a subtab of Edit, has two LFOs and a software ADSR. LFOs run freely or follow host
   tempo. The software envelope can drive any destination on the matrix page.
-- **MATRIX** routes four signed modulation amounts to cutoff, resonance,
+- **MATRIX**, a subtab of Edit, routes four signed modulation amounts to cutoff, resonance,
   individual pulse widths and pitches, or level.
-- **ARP** sets a tempo-synced note order, octave span and gate length. Patterns
+- **PATTERN** sets a tempo-synced note order, octave span and gate length. Patterns
   begin on the first held note. Chip Chord holds the gate while cycling the
   root and two semitone offsets. Its step rate is independent of host tempo.
 
