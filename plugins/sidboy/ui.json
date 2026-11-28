@@ -1,0 +1,423 @@
+{
+  "style": {
+    "background": "ff101714",
+    "accent": "ffe6aa60",
+    "text": "fff3eedf",
+    "muted": "ffc1ceb9"
+  },
+  "kit": {
+    "theme": "amber",
+    "accent": "ffe6aa60"
+  },
+  "qlinkGroups": "columns",
+  "pages": [
+    {
+      "name": "TONE",
+      "background": "tone.png",
+      "controls": [
+        {
+          "param": "Level",
+          "widget": "knob"
+        },
+        {
+          "param": "Voice Mode",
+          "widget": "switch"
+        },
+        {
+          "param": "SID",
+          "widget": "switch"
+        },
+        {
+          "param": "Control Hz",
+          "widget": "knob"
+        },
+        {
+          "param": "Cutoff",
+          "widget": "knob"
+        },
+        {
+          "param": "Resonance",
+          "widget": "knob"
+        },
+        {
+          "param": "Low Pass",
+          "widget": "switch"
+        },
+        {
+          "param": "Band Pass",
+          "widget": "switch"
+        },
+        {
+          "param": "Voice 1",
+          "widget": "switch"
+        },
+        {
+          "param": "Voice 2",
+          "widget": "switch"
+        },
+        {
+          "param": "Voice 3",
+          "widget": "switch"
+        },
+        {
+          "param": "High Pass",
+          "widget": "switch"
+        }
+      ]
+    },
+    {
+      "name": "VOICE 1",
+      "background": "v1.png",
+      "controls": [
+        {
+          "param": "Triangle 1",
+          "widget": "switch"
+        },
+        {
+          "param": "Saw 1",
+          "widget": "switch"
+        },
+        {
+          "param": "Pulse 1",
+          "widget": "switch"
+        },
+        {
+          "param": "Noise 1",
+          "widget": "switch"
+        },
+        {
+          "param": "Attack 1",
+          "widget": "knob"
+        },
+        {
+          "param": "Decay 1",
+          "widget": "knob"
+        },
+        {
+          "param": "Sustain 1",
+          "widget": "knob"
+        },
+        {
+          "param": "Release 1",
+          "widget": "knob"
+        },
+        {
+          "param": "Pulse Width 1",
+          "widget": "knob"
+        },
+        {
+          "param": "Transpose 1",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Fine 1",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        "empty",
+        {
+          "param": "Ring 1",
+          "widget": "switch"
+        },
+        {
+          "param": "Sync 1",
+          "widget": "switch"
+        }
+      ]
+    },
+    {
+      "name": "VOICE 2",
+      "background": "v2.png",
+      "controls": [
+        {
+          "param": "Triangle 2",
+          "widget": "switch"
+        },
+        {
+          "param": "Saw 2",
+          "widget": "switch"
+        },
+        {
+          "param": "Pulse 2",
+          "widget": "switch"
+        },
+        {
+          "param": "Noise 2",
+          "widget": "switch"
+        },
+        {
+          "param": "Attack 2",
+          "widget": "knob"
+        },
+        {
+          "param": "Decay 2",
+          "widget": "knob"
+        },
+        {
+          "param": "Sustain 2",
+          "widget": "knob"
+        },
+        {
+          "param": "Release 2",
+          "widget": "knob"
+        },
+        {
+          "param": "Pulse Width 2",
+          "widget": "knob"
+        },
+        {
+          "param": "Transpose 2",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Fine 2",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        "empty",
+        {
+          "param": "Ring 2",
+          "widget": "switch"
+        },
+        {
+          "param": "Sync 2",
+          "widget": "switch"
+        }
+      ]
+    },
+    {
+      "name": "VOICE 3",
+      "background": "v3.png",
+      "controls": [
+        {
+          "param": "Triangle 3",
+          "widget": "switch"
+        },
+        {
+          "param": "Saw 3",
+          "widget": "switch"
+        },
+        {
+          "param": "Pulse 3",
+          "widget": "switch"
+        },
+        {
+          "param": "Noise 3",
+          "widget": "switch"
+        },
+        {
+          "param": "Attack 3",
+          "widget": "knob"
+        },
+        {
+          "param": "Decay 3",
+          "widget": "knob"
+        },
+        {
+          "param": "Sustain 3",
+          "widget": "knob"
+        },
+        {
+          "param": "Release 3",
+          "widget": "knob"
+        },
+        {
+          "param": "Pulse Width 3",
+          "widget": "knob"
+        },
+        {
+          "param": "Transpose 3",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Fine 3",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        "empty",
+        {
+          "param": "Ring 3",
+          "widget": "switch"
+        },
+        {
+          "param": "Sync 3",
+          "widget": "switch"
+        }
+      ]
+    },
+    {
+      "name": "MOD",
+      "background": "mod.png",
+      "controls": [
+        {
+          "widget": "text",
+          "text": "LFO 1"
+        },
+        {
+          "param": "Shape 1",
+          "widget": "switch"
+        },
+        {
+          "param": "Rate 1",
+          "widget": "knob"
+        },
+        {
+          "param": "Tempo 1",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "widget": "text",
+          "text": "LFO 2"
+        },
+        {
+          "param": "Shape 2",
+          "widget": "switch"
+        },
+        {
+          "param": "Rate 2",
+          "widget": "knob"
+        },
+        {
+          "param": "Tempo 2",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "widget": "text",
+          "text": "ENVELOPE"
+        },
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Attack",
+          "widget": "knob"
+        },
+        {
+          "param": "Decay",
+          "widget": "knob"
+        },
+        {
+          "param": "Sustain",
+          "widget": "knob"
+        },
+        {
+          "param": "Release",
+          "widget": "knob"
+        }
+      ]
+    },
+    {
+      "name": "MATRIX",
+      "background": "matrix.png",
+      "controls": [
+        {
+          "param": "Source 1",
+          "widget": "switch"
+        },
+        {
+          "param": "Source 2",
+          "widget": "switch"
+        },
+        {
+          "param": "Source 3",
+          "widget": "switch"
+        },
+        {
+          "param": "Source 4",
+          "widget": "switch"
+        },
+        {
+          "param": "Target 1",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Target 2",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Target 3",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Target 4",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Depth 1",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Depth 2",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Depth 3",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Depth 4",
+          "widget": "knob",
+          "polarity": "bipolar"
+        }
+      ]
+    },
+    {
+      "name": "ARP",
+      "background": "arp.png",
+      "controls": [
+        {
+          "param": "Pattern",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Division",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Octaves",
+          "widget": "knob"
+        },
+        {
+          "param": "Gate",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        {
+          "widget": "text",
+          "text": "CHIP CHORD"
+        },
+        {
+          "param": "Step Hz",
+          "widget": "knob"
+        },
+        {
+          "param": "Step 2",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Step 3",
+          "widget": "knob",
+          "polarity": "bipolar"
+        }
+      ]
+    }
+  ]
+}

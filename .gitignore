@@ -1,0 +1,10 @@
+build/
+dist/
+.agents/skills/mpc-plugin-optimize
+__pycache__/
+*.so
+*.dylib
+*.a
+*.o
+*.zip
+*.wav

@@ -1,0 +1,14 @@
+{
+  "name": "Sidboy",
+  "manufacturer": "Stampman3000",
+  "uid": "Sb01",
+  "version": "0.1.0",
+  "kind": "instrument",
+  "category": "Synth",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "description": "Three voices, one SID chip, programmable modulation and chip chords.",
+  "file32": "VST/sidboy-arm32.so",
+  "file64": "VST/sidboy-arm64.so",
+  "license": "GPL-3.0-only"
+}

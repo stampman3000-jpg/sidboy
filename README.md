@@ -1,0 +1,75 @@
+# Sidboy
+
+Sidboy is an original GPL-3.0 MPC VST2 instrument built around one reSID chip.
+UID `Sb01`. The 6581 and 8580 share three oscillators, a hardware-style ADSR
+per oscillator and the SID's multimode filter. Mono stacks the three voices.
+Legato keeps their gates open when the played note changes. Poly assigns up
+to three held notes to the three voices.
+
+## Play and edit
+
+- **TONE** selects the chip, voice mode and control rate. Use 50 Hz for stepped
+  modulation or up to 1 kHz for finer changes. Filter mode buttons combine, and
+  the three voice buttons route the respective voices into the filter.
+- **VOICE 1–3** share a function key. Enable waveform buttons independently
+  to combine them. Ring applies to the triangle component. Ring and hard sync
+  use the preceding SID oscillator, in the order 3 → 1 → 2 → 3.
+- **MOD** has two LFOs and a software ADSR. LFOs run freely or follow host
+  tempo. The software envelope can drive any destination on the matrix page.
+- **MATRIX** routes four signed modulation amounts to cutoff, resonance,
+  individual pulse widths and pitches, or level.
+- **ARP** sets a tempo-synced note order, octave span and gate length. Patterns
+  begin on the first held note. Chip Chord holds the gate while cycling the
+  root and two semitone offsets. Its step rate is independent of host tempo.
+
+The oscillator and filter topology follows the SID. Some waveform combinations
+are naturally quiet or silent. Register-level 6581 filter behavior and combined
+waveforms differ from the 8580.
+
+### Factory presets
+
+Kiln Lead · Soft Relay · Tar Bass · Clockwork Fifth · Cinder Steps · Thin Glass ·
+Dust Needle · Violet Sync · Bend Alloy · Pollen Pad · Down the Coil · False Contact ·
+Paper Current · Open Circuit · Glaze Strike · Last Orbit
+
+## Build locally
+
+Install Docker, a C/C++ compiler with C++20 support, Python 3.10+ and Pillow.
+Set `MPC_SDK` to a checkout of the [Akai MPC Plugin Builder SDK](https://github.com/inmusic-software/mpc-plugin-builder-sdk).
+The SDK revision used for the first build was
+`c2a720c87dd68cec2d95fe0382099f9b279c3707`.
+
+```sh
+make test
+MPC_SDK=/path/to/mpc-plugin-builder-sdk make test-plugin
+MPC_SDK=/path/to/mpc-plugin-builder-sdk bash tools/build_all.sh
+```
+
+The script builds and exercises a native VST with the SDK host simulator,
+draws the original screen plates, assembles the TUI and Q-Link maps, and
+builds and validates the local ZIP in `dist/`. GCC 11 on Debian Bullseye is
+used for ARMv7 with `-O3 -march=armv7-a -mtune=cortex-a17 -mfpu=neon-vfpv4 -mfloat-abi=hard`.
+GCC 12 on Debian Bookworm is used for AArch64 with
+`-O3 -march=armv8-a -mtune=cortex-a55`. Both link libstdc++ and libgcc statically.
+The AArch64 binary targets the SDK validator's supported glibc 2.36 baseline.
+
+## CPU comparison
+
+The shipped engine uses reSID's fast sampler on both chip models. The
+standalone benchmark also builds interpolated reSID and decimating reSIDfp to
+compare the same register patch and output rate. Results are local ARMv7
+Docker guest timings at 44.1 kHz, 256 frames. With all three 6581 voices
+sounding, median/p99 were 0.105/0.135 ms for fast reSID, 0.799/0.859 ms for
+interpolated reSID and 2.051/2.704 ms for reSIDfp. The assembled ARMv7 VST's
+median/p99 was 0.107/0.138 ms with three 6581 voices at 50 Hz and
+0.123/0.157 ms at 1 kHz with four modulation slots and a cutoff sweep.
+The equivalent 8580 stress case measured 0.084/0.111 ms.
+The MPC One budget of 25% of a core still requires a device measurement.
+
+`make bench` builds the standalone comparator. Run
+`build/native/bench_chip fast 3`, then repeat with `interp` and `fp`. The second
+argument is the sounding voice count. An optional third argument of `8580`
+selects that model. `make test-plugin` renders all presets and times the
+complete VST in the current build environment.
+
+See [NOTICE.md](NOTICE.md) for licenses and source provenance.

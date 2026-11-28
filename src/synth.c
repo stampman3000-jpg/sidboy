@@ -1,0 +1,535 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "synth.h"
+
+#include <math.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    int note;
+    bool gate;
+    bool retrigger;
+    uint32_t age;
+} Voice;
+
+typedef struct {
+    double phase;
+    float random;
+} Lfo;
+
+enum EnvelopeStage { ENV_IDLE, ENV_ATTACK, ENV_DECAY, ENV_SUSTAIN, ENV_RELEASE };
+
+struct SidSynth {
+    SidChip *chip;
+    double rate;
+    double bpm;
+    double tick_remaining;
+    double arp_remaining;
+    double gate_remaining;
+    float params[SB_PARAMS];
+    float frequencies[132];
+    float mod[SB_DESTS];
+    float pitch_bend;
+    Voice voices[3];
+    Lfo lfos[2];
+    float envelope;
+    float release_level;
+    enum EnvelopeStage env_stage;
+    uint8_t held[128];
+    int held_count;
+    int key_order[128];
+    uint32_t arp_step;
+    int model;
+    uint32_t serial;
+    uint32_t random;
+    uint8_t registers[25];
+    uint32_t register_valid;
+    bool dirty;
+    bool arp_gate_open;
+};
+
+static const double beat_lengths[] = {4, 2, 1, .5, 1.0/3.0, .25, 1.0/6.0, .125};
+
+static float clamp(float v, float lo, float hi) { return fminf(hi, fmaxf(lo, v)); }
+static int choice(const SidSynth *s, int p) { return (int)s->params[p]; }
+
+void sid_defaults(float p[SB_PARAMS])
+{
+    memset(p, 0, SB_PARAMS * sizeof(*p));
+    p[SB_VOLUME] = .75f;
+    p[SB_MODE] = SB_MONO;
+    p[SB_TICK] = 250;
+    p[SB_CUTOFF] = 1450;
+    p[SB_RESONANCE] = 4;
+    p[SB_LOW] = p[SB_ROUTE1] = p[SB_ROUTE2] = p[SB_ROUTE3] = 1;
+    for (int v = 0; v < 3; ++v) {
+        float *voice = p + SB_VOICE1 + 13*v;
+        voice[SB_WIDTH] = 2048;
+        voice[SB_ATTACK] = 0;
+        voice[SB_DECAY] = 3;
+        voice[SB_SUSTAIN] = 11;
+        voice[SB_RELEASE] = 4;
+    }
+    p[SB_VOICE1 + SB_SAW] = 1;
+    p[SB_VOICE2 + SB_PULSE] = 1;
+    p[SB_VOICE2 + SB_FINE] = -5;
+    p[SB_VOICE3 + SB_TRI] = 1;
+    p[SB_VOICE3 + SB_TUNE] = -12;
+    p[SB_LFO1 + 1] = .75f;
+    p[SB_LFO2 + 1] = 3.0f;
+    p[SB_ENV_A] = 45;
+    p[SB_ENV_D] = 240;
+    p[SB_ENV_S] = .38f;
+    p[SB_ENV_R] = 460;
+    p[SB_DIV] = 5;
+    p[SB_OCT] = 1;
+    p[SB_GATE] = .68f;
+    p[SB_CHIP_HZ] = 60;
+    p[SB_STEP2] = 4;
+    p[SB_STEP3] = 7;
+}
+
+static uint32_t random_next(SidSynth *s)
+{
+    uint32_t x = s->random;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return s->random = x;
+}
+
+static float random_bipolar(SidSynth *s)
+{
+    return (float)(random_next(s) >> 8) * (2.0f / 16777215.0f) - 1;
+}
+
+SidSynth *sid_synth_create(double rate, SidBackend backend)
+{
+    SidSynth *s = calloc(1, sizeof(*s));
+    if (!s) return NULL;
+    s->chip = sid_chip_create(backend, rate);
+    if (!s->chip) {
+        free(s);
+        return NULL;
+    }
+    s->rate = rate;
+    s->bpm = 120;
+    for (int i = 0; i < 132; ++i)
+        s->frequencies[i] = (float)(440.0 * (16777216.0 / (double)SID_CLOCK_HZ) * exp2((i-69)/12.0));
+    sid_defaults(s->params);
+    sid_synth_reset(s);
+    return s;
+}
+
+void sid_synth_destroy(SidSynth *s)
+{
+    if (!s) return;
+    sid_chip_destroy(s->chip);
+    free(s);
+}
+
+void sid_synth_reset(SidSynth *s)
+{
+    sid_chip_reset(s->chip);
+    for (int i = 0; i < 3; ++i) s->voices[i] = (Voice){.note = -1};
+    memset(s->held, 0, sizeof(s->held));
+    memset(s->mod, 0, sizeof(s->mod));
+    s->serial = 0;
+    s->held_count = 0;
+    s->tick_remaining = 0;
+    s->arp_remaining = 0;
+    s->gate_remaining = 0;
+    s->arp_step = 0;
+    s->arp_gate_open = false;
+    s->model = -1;
+    s->envelope = s->release_level = s->pitch_bend = 0;
+    s->env_stage = ENV_IDLE;
+    s->random = 0x687312e9;
+    for (int i = 0; i < 2; ++i) s->lfos[i] = (Lfo){.random = random_bipolar(s)};
+    s->register_valid = 0;
+    s->dirty = true;
+}
+
+static void write_register(SidSynth *s, int reg, uint8_t value)
+{
+    const uint32_t bit = 1u << reg;
+    if ((s->register_valid & bit) && s->registers[reg] == value) return;
+    s->registers[reg] = value;
+    s->register_valid |= bit;
+    sid_chip_write(s->chip, reg, value);
+}
+
+static void gate_voice(SidSynth *s, int v, int note, bool legato)
+{
+    Voice *voice = &s->voices[v];
+    const bool active = voice->gate || voice->retrigger;
+    voice->note = note;
+    voice->age = ++s->serial;
+    if (!active) voice->gate = true;
+    else if (!legato) {
+        voice->gate = false;
+        voice->retrigger = true;
+    }
+    s->dirty = true;
+}
+
+static void release_voice(SidSynth *s, int v)
+{
+    if (s->voices[v].gate || s->voices[v].retrigger) s->dirty = true;
+    s->voices[v].gate = false;
+    s->voices[v].retrigger = false;
+}
+
+static void release_all(SidSynth *s)
+{
+    for (int v = 0; v < 3; ++v) release_voice(s, v);
+}
+
+static void envelope_start(SidSynth *s)
+{
+    s->env_stage = ENV_ATTACK;
+    s->envelope = 0;
+    s->dirty = true;
+}
+
+static void envelope_release(SidSynth *s)
+{
+    s->release_level = s->envelope;
+    s->env_stage = ENV_RELEASE;
+}
+
+static int poly_voice(const SidSynth *s, int note)
+{
+    for (int i = 0; i < 3; ++i) {
+        const Voice *v = &s->voices[i];
+        if ((v->gate || v->retrigger) && v->note == note) return i;
+    }
+    int oldest = 0;
+    for (int i = 1; i < 3; ++i) {
+        const Voice *v = &s->voices[i];
+        const Voice *best = &s->voices[oldest];
+        const bool active = v->gate || v->retrigger;
+        const bool best_active = best->gate || best->retrigger;
+        if (active != best_active ? !active : v->age < best->age) oldest = i;
+    }
+    return oldest;
+}
+
+static void mono_note(SidSynth *s, int note, bool legato)
+{
+    for (int i = 0; i < 3; ++i) gate_voice(s, i, note, legato);
+}
+
+static void restart_pattern(SidSynth *s)
+{
+    s->arp_step = 0;
+    s->arp_remaining = 0;
+    s->gate_remaining = 0;
+    s->arp_gate_open = false;
+}
+
+void sid_synth_params(SidSynth *s, const float p[SB_PARAMS])
+{
+    if (p[SB_MODE] != s->params[SB_MODE] || p[SB_ARP] != s->params[SB_ARP]) {
+        release_all(s);
+        restart_pattern(s);
+        if (p[SB_ARP] == SB_DIRECT && s->held_count > 0) {
+            if (p[SB_MODE] == SB_POLY) {
+                const int start = s->held_count > 3 ? s->held_count - 3 : 0;
+                for (int i = start; i < s->held_count; ++i)
+                    gate_voice(s, i - start, s->key_order[i], false);
+            } else {
+                mono_note(s, s->key_order[s->held_count-1], false);
+            }
+        }
+    }
+    if (p[SB_TICK] != s->params[SB_TICK]) s->tick_remaining = 0;
+    memcpy(s->params, p, sizeof(s->params));
+    s->dirty = true;
+}
+
+void sid_synth_tempo(SidSynth *s, double bpm)
+{
+    if (!isfinite(bpm) || bpm < 20 || bpm > 400 || bpm == s->bpm) return;
+    if (choice(s, SB_ARP) != SB_CHORD) {
+        s->arp_remaining *= s->bpm / bpm;
+        s->gate_remaining *= s->bpm / bpm;
+    }
+    s->bpm = bpm;
+}
+
+static void remove_note_from_order(SidSynth *s, int note)
+{
+    for (int i = 0; i < s->held_count; ++i) {
+        if (s->key_order[i] != note) continue;
+        --s->held_count;
+        memmove(&s->key_order[i], &s->key_order[i+1], (s->held_count-i)*sizeof(int));
+        return;
+    }
+}
+
+static void note_on(SidSynth *s, int note)
+{
+    const bool first = s->held_count == 0;
+    if (s->held[note]) remove_note_from_order(s, note);
+    s->held[note] = 1;
+    s->key_order[s->held_count++] = note;
+    const int seq = choice(s, SB_ARP);
+    const int mode = choice(s, SB_MODE);
+    if (first || (seq == SB_DIRECT && mode != SB_LEGATO)) envelope_start(s);
+    if (seq != SB_DIRECT) {
+        if (first) restart_pattern(s);
+    } else if (mode == SB_POLY) {
+        gate_voice(s, poly_voice(s, note), note, false);
+    } else {
+        mono_note(s, note, mode == SB_LEGATO && !first);
+    }
+}
+
+static void note_off(SidSynth *s, int note)
+{
+    if (!s->held[note]) return;
+    const bool last = s->key_order[s->held_count-1] == note;
+    const int mode = choice(s, SB_MODE);
+    s->held[note] = 0;
+    remove_note_from_order(s, note);
+    if (s->held_count == 0) {
+        release_all(s);
+        envelope_release(s);
+    } else if (choice(s, SB_ARP) == SB_DIRECT) {
+        if (mode == SB_POLY) {
+            for (int i = 0; i < 3; ++i)
+                if (s->voices[i].note == note) release_voice(s, i);
+        } else if (last) {
+            mono_note(s, s->key_order[s->held_count-1], mode == SB_LEGATO);
+        }
+    }
+}
+
+void sid_synth_midi(SidSynth *s, uint8_t status, uint8_t a, uint8_t b)
+{
+    a &= 127;
+    b &= 127;
+    switch (status & 0xf0) {
+        case 0x80: note_off(s, a); break;
+        case 0x90:
+            if (b) note_on(s, a);
+            else note_off(s, a);
+            break;
+        case 0xb0:
+            if (a == 120 || a == 123) {
+                memset(s->held, 0, sizeof(s->held));
+                s->held_count = 0;
+                release_all(s);
+                envelope_release(s);
+            }
+            break;
+        case 0xe0:
+            s->pitch_bend = ((a + 128*b) - 8192) * (2.0f/8192.0f);
+            s->dirty = true;
+            break;
+    }
+}
+
+static void tick_envelope(SidSynth *s, float dt)
+{
+    switch (s->env_stage) {
+        case ENV_IDLE: break;
+        case ENV_ATTACK:
+            s->envelope += dt / s->params[SB_ENV_A];
+            if (s->envelope >= 1) {
+                s->envelope = 1;
+                s->env_stage = ENV_DECAY;
+            }
+            break;
+        case ENV_DECAY:
+            s->envelope -= dt * (1 - s->params[SB_ENV_S]) / s->params[SB_ENV_D];
+            if (s->envelope <= s->params[SB_ENV_S]) {
+                s->envelope = s->params[SB_ENV_S];
+                s->env_stage = ENV_SUSTAIN;
+            }
+            break;
+        case ENV_SUSTAIN:
+            s->envelope = s->params[SB_ENV_S];
+            break;
+        case ENV_RELEASE:
+            s->envelope -= dt * s->release_level / s->params[SB_ENV_R];
+            if (s->envelope <= 0) {
+                s->envelope = 0;
+                s->env_stage = ENV_IDLE;
+            }
+            break;
+    }
+}
+
+static float tick_lfo(SidSynth *s, int i, double dt)
+{
+    Lfo *lfo = &s->lfos[i];
+    const int p = SB_LFO1 + 3*i;
+    const int sync = choice(s, p+2);
+    const double hz = sync ? s->bpm / (60 * beat_lengths[sync-1]) : s->params[p+1];
+    lfo->phase += hz * dt;
+    if (lfo->phase >= 1) {
+        lfo->phase -= floor(lfo->phase);
+        lfo->random = random_bipolar(s);
+    }
+    const float phase = (float)lfo->phase;
+    switch (choice(s, p)) {
+        case 1: return 2*phase - 1;
+        case 2: return phase < .5f ? 1 : -1;
+        case 3: return lfo->random;
+        default: return 1 - 4*fabsf(phase - .5f);
+    }
+}
+
+static void mod_tick(SidSynth *s)
+{
+    const double dt = 1.0 / s->params[SB_TICK];
+    tick_envelope(s, (float)(1000 * dt));
+    const float source[] = {0, tick_lfo(s, 0, dt), tick_lfo(s, 1, dt), s->envelope};
+    memset(s->mod, 0, sizeof(s->mod));
+    for (int p = SB_MOD1; p <= SB_MOD4; p += 3)
+        s->mod[choice(s, p+1)] += source[choice(s, p)] * s->params[p+2];
+    s->dirty = true;
+}
+
+static int arpeggio_note(SidSynth *s, int seq)
+{
+    const int count = s->held_count;
+    const int total = count * choice(s, SB_OCT);
+    int index = s->arp_step++ % total;
+    if (seq == SB_RANDOM) index = (int)(random_next(s) % (unsigned)total);
+    if (seq == SB_DOWN) index = total - 1 - index;
+    if (seq == SB_BOUNCE && total > 1) {
+        const int length = 2*total - 2;
+        index = (s->arp_step-1) % length;
+        if (index >= total) index = length - index;
+    }
+    int ordinal = index % count;
+    for (int note = 0; note < 128; ++note) {
+        if (s->held[note] && ordinal-- == 0) return note + 12*(index/count);
+    }
+    return 0;
+}
+
+static void sequence_step(SidSynth *s, int seq)
+{
+    if (seq == SB_CHORD) {
+        const int step = s->arp_step++ % 3;
+        int note = s->key_order[s->held_count-1];
+        if (step) note += choice(s, step == 1 ? SB_STEP2 : SB_STEP3);
+        mono_note(s, note, true);
+        s->arp_remaining += s->rate / s->params[SB_CHIP_HZ];
+        return;
+    }
+    const int note = arpeggio_note(s, seq);
+    if (choice(s, SB_MODE) == SB_POLY) gate_voice(s, 0, note, false);
+    else mono_note(s, note, false);
+    envelope_start(s);
+    const double period = s->rate * 60.0 / s->bpm * beat_lengths[choice(s, SB_DIV)];
+    s->arp_remaining += period;
+    s->gate_remaining = period * s->params[SB_GATE];
+    s->arp_gate_open = true;
+}
+
+static void apply_registers(SidSynth *s)
+{
+    const int model = choice(s, SB_MODEL);
+    if (model != s->model) {
+        sid_chip_model(s->chip, model);
+        s->model = model;
+    }
+    for (int i = 0; i < 3; ++i) {
+        const Voice *v = &s->voices[i];
+        const int p = SB_VOICE1 + 13*i;
+        const int addr = 7*i;
+        const int pw = (int)clamp(s->params[p+SB_WIDTH] + 2047*s->mod[SB_DEST_PW1+i], 0, 4095);
+        const float pitch = clamp(v->note + s->params[p+SB_TUNE] + .01f*s->params[p+SB_FINE]
+                                  + s->pitch_bend + 12*s->mod[SB_DEST_PITCH1+i], 0, 130);
+        const int octave_note = (int)pitch;
+        const float lo = s->frequencies[octave_note];
+        const float hi = s->frequencies[octave_note+1];
+        const unsigned freq = v->note < 0 ? 0 : (unsigned)clamp(lo+(hi-lo)*(pitch-octave_note), 0, 65535);
+        const int waveform = choice(s, p+SB_TRI)*0x10 | choice(s, p+SB_SAW)*0x20 |
+                             choice(s, p+SB_PULSE)*0x40 | choice(s, p+SB_NOISE)*0x80;
+        write_register(s, addr, freq & 255);
+        write_register(s, addr+1, freq >> 8);
+        write_register(s, addr+2, pw & 255);
+        write_register(s, addr+3, pw >> 8);
+        write_register(s, addr+5, 16*choice(s,p+SB_ATTACK) + choice(s,p+SB_DECAY));
+        write_register(s, addr+6, 16*choice(s,p+SB_SUSTAIN) + choice(s,p+SB_RELEASE));
+        write_register(s, addr+4, waveform | (v->gate ? 1 : 0) |
+                       2*choice(s,p+SB_SYNC) | 4*choice(s,p+SB_RING));
+    }
+    const int cutoff = (int)clamp(s->params[SB_CUTOFF]+2047*s->mod[SB_DEST_CUTOFF], 0, 2047);
+    const int resonance = (int)clamp(s->params[SB_RESONANCE]+15*s->mod[SB_DEST_RES], 0, 15);
+    const int routes = choice(s,SB_ROUTE1) | 2*choice(s,SB_ROUTE2) | 4*choice(s,SB_ROUTE3);
+    const int filter = 16*choice(s,SB_LOW) | 32*choice(s,SB_BAND) | 64*choice(s,SB_HIGH);
+    write_register(s, 0x15, cutoff & 7);
+    write_register(s, 0x16, cutoff >> 3);
+    write_register(s, 0x17, 16*resonance | routes);
+    write_register(s, 0x18, filter | 15);
+    s->dirty = false;
+}
+
+static int frames_until(double remain)
+{
+    return remain <= 0 ? 1 : (int)ceil(remain);
+}
+
+void sid_synth_render(SidSynth *s, float *left, float *right, int frames)
+{
+    const int seq = choice(s, SB_ARP);
+    const bool running = seq != SB_DIRECT && s->held_count != 0;
+    int16_t pcm[256];
+    while (frames > 0) {
+        if (running && s->arp_gate_open && s->gate_remaining <= 0) {
+            release_all(s);
+            s->arp_gate_open = false;
+        }
+        if (running && s->arp_remaining <= 0) sequence_step(s, seq);
+        if (s->tick_remaining <= 0) {
+            mod_tick(s);
+            s->tick_remaining += s->rate / s->params[SB_TICK];
+        }
+        const bool retrigger = s->voices[0].retrigger || s->voices[1].retrigger || s->voices[2].retrigger;
+        int n = frames_until(s->tick_remaining);
+        if (running) {
+            const int arp = frames_until(s->arp_remaining);
+            if (arp < n) n = arp;
+            if (s->arp_gate_open) {
+                const int gate = frames_until(s->gate_remaining);
+                if (gate < n) n = gate;
+            }
+        }
+        if (retrigger) n = 1;
+        if (n > frames) n = frames;
+        if (n > 256) n = 256;
+        if (s->dirty) apply_registers(s);
+        sid_chip_render(s->chip, pcm, n);
+        const float gain = clamp(s->params[SB_VOLUME] + s->mod[SB_DEST_VOLUME], 0, 1)
+                         * (.85f/32768.0f);
+        for (int i = 0; i < n; ++i) {
+            const float sample = pcm[i]*gain;
+            if (left) left[i] = sample;
+            if (right) right[i] = sample;
+        }
+        if (left) left += n;
+        if (right) right += n;
+        frames -= n;
+        s->tick_remaining -= n;
+        if (running) {
+            s->arp_remaining -= n;
+            if (s->arp_gate_open) s->gate_remaining -= n;
+        }
+        if (retrigger) {
+            for (int i = 0; i < 3; ++i) {
+                if (!s->voices[i].retrigger) continue;
+                s->voices[i].gate = true;
+                s->voices[i].retrigger = false;
+            }
+            s->dirty = true;
+        }
+    }
+}
