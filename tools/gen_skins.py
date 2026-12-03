@@ -197,7 +197,7 @@ def finish(ui, directory, params):
     tabs[:] = [play] + [tab for _, tab, _ in bound]
     maps[:] = [{
         "Tab": 1, "SubTab": 1, "Bank Direction": "RowTopDown",
-        "Q-Links": {f"Q-Link {i}": quick[i-13] if i >= 13 else -1 for i in range(1, 17)},
+        "Q-Links": {f"Q-Link {i}": quick[i - 1] if i <= len(quick) else -1 for i in range(1, 17)},
     }] + [mapping for _, _, mapping in bound]
     track = qlinks["Program Mode Q-Links"]
     # Keep the Play controls in the first Program Mode bank. Preserve the other
