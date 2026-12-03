@@ -6,6 +6,20 @@ per oscillator and the SID's multimode filter. Mono stacks the three voices.
 Legato keeps their gates open when the played note changes. Poly assigns up
 to three held notes to the three voices.
 
+## Install
+
+1. Unzip the package and copy the whole `Stampman3000 - VST - Sidboy` folder
+   into `VST2 Plugins` at the root of the SD card, USB stick, or internal drive.
+2. On MPC OS 3.10.1 or later, turn on **Enable Enhancements** and **External
+   Plugin Support** under **Preferences → Enhancements (Beta)**.
+3. Create a Plugin program and select **Sidboy** under **External Plugins**.
+
+For manual registration, back up `MPC.settings` first. On Gen 1, use
+`pluginList-arm` and point the entry at `VST/sidboy-arm32.so` inside the
+copied folder. On Gen 2, use `pluginList-arm-64bit` and point it at
+`VST/sidboy-arm64.so`. The ARM64 build requires MPC OS 3.x. Restart the MPC
+after a manual edit so it reads the new entry.
+
 ## Play and edit
 
 - **PLAY** puts Cutoff, Resonance, Voice 2 Pulse Width and Voice 1 Release on
@@ -17,13 +31,17 @@ to three held notes to the three voices.
 - **VOICE 1–3** share a function key. Enable waveform buttons independently
   to combine them. Ring applies to the triangle component. Ring and hard sync
   use the preceding SID oscillator, in the order 3 → 1 → 2 → 3.
-- **MOD** has two LFOs and a software ADSR. LFOs run freely or follow host
+- **MOD (F5)** has two LFOs and a software ADSR. LFOs run freely or follow host
   tempo. The software envelope can drive any destination on the matrix page.
-- **MATRIX** routes four signed modulation amounts to cutoff, resonance,
+- **MATRIX (F6)** routes four signed modulation amounts to cutoff, resonance,
   individual pulse widths and pitches, or level.
-- **PATTERN** sets a tempo-synced note order, octave span and gate length. Patterns
-  begin on the first held note. Chip Chord holds the gate while cycling the
-  root and two semitone offsets. Its step rate is independent of host tempo.
+- **PATTERN** sets a tempo-synced note order, octave span and gate length. Up,
+  Down and Up-Down (Bounce) step through the held notes in pitch order across
+  the selected octaves. Random picks from that same set. The first note you
+  hold after releasing all notes restarts the pattern. In Poly, successive
+  tempo-synced steps cycle through the three voices. Chip Chord takes its root
+  from the most recently pressed note that is still held. It holds the gate
+  while cycling the root and two semitone offsets at the rate set by Step Hz.
 
 The oscillator and filter topology follows the SID. Some waveform combinations
 are naturally quiet or silent. Register-level 6581 filter behavior and combined
