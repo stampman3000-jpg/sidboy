@@ -31,6 +31,13 @@ typedef enum {
     SB_DEST_PITCH1, SB_DEST_PITCH2, SB_DEST_PITCH3, SB_DEST_VOLUME, SB_DESTS
 } SidModDest;
 
+typedef struct {
+    float minimum;
+    float maximum;
+} SidParamRange;
+
+extern const SidParamRange sid_param_ranges[SB_PARAMS];
+
 typedef struct SidSynth SidSynth;
 
 void sid_defaults(float out[SB_PARAMS]);

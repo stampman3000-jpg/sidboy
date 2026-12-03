@@ -90,8 +90,11 @@ private:
     {
         Patch p;
         sid_defaults(p.data());
-        const auto integer = [&](const std::string& id, const char* name, int lo, int hi) {
-            addParam(mpc::intParam(id.c_str(), name, lo, hi, static_cast<int>(p[numParams()])));
+        const auto integer = [&](const std::string& id, const char* name) {
+            const int index = numParams();
+            const auto& range = sid_param_ranges[index];
+            addParam(mpc::intParam(id.c_str(), name, static_cast<int>(range.minimum),
+                                   static_cast<int>(range.maximum), static_cast<int>(p[index])));
         };
         const auto flag = [&](const std::string& id, const char* name) {
             addParam(mpc::boolParam(id.c_str(), name, p[numParams()] != 0));
@@ -100,17 +103,19 @@ private:
             addParam(mpc::choiceParam(id.c_str(), name, std::move(labels), static_cast<int>(p[numParams()])));
         };
         const auto slider = [&](const std::string& id, const char* name, const char* unit,
-                                float lo, float hi, int decimals = 2) {
-            auto param = mpc::floatParam(id.c_str(), name, lo, hi, p[numParams()], unit);
+                                int decimals = 2) {
+            const int index = numParams();
+            const auto& range = sid_param_ranges[index];
+            auto param = mpc::floatParam(id.c_str(), name, range.minimum, range.maximum, p[index], unit);
             param.decimals = decimals;
             addParam(param);
         };
-        slider("volume", "Level", "", 0, 1);
+        slider("volume", "Level", "");
         options("chip", "SID", {"6581", "8580"});
         options("voice_mode", "Voice Mode", {"Mono", "Legato", "Poly"});
-        integer("control_hz", "Control Hz", 50, 1000);
-        integer("cutoff", "Cutoff", 0, 2047);
-        integer("resonance", "Resonance", 0, 15);
+        integer("control_hz", "Control Hz");
+        integer("cutoff", "Cutoff");
+        integer("resonance", "Resonance");
         flag("low_pass", "Low Pass");
         flag("band_pass", "Band Pass");
         flag("high_pass", "High Pass");
@@ -126,15 +131,15 @@ private:
             flag(v+"saw", label("Saw").c_str());
             flag(v+"pulse", label("Pulse").c_str());
             flag(v+"noise", label("Noise").c_str());
-            integer(v+"width", label("Pulse Width").c_str(), 1, 4094);
-            integer(v+"attack", label("Attack").c_str(), 0, 15);
-            integer(v+"decay", label("Decay").c_str(), 0, 15);
-            integer(v+"sustain", label("Sustain").c_str(), 0, 15);
-            integer(v+"release", label("Release").c_str(), 0, 15);
+            integer(v+"width", label("Pulse Width").c_str());
+            integer(v+"attack", label("Attack").c_str());
+            integer(v+"decay", label("Decay").c_str());
+            integer(v+"sustain", label("Sustain").c_str());
+            integer(v+"release", label("Release").c_str());
             flag(v+"ring", label("Ring").c_str());
             flag(v+"sync", label("Sync").c_str());
-            integer(v+"tune", label("Transpose").c_str(), -24, 24);
-            integer(v+"fine", label("Fine").c_str(), -50, 50);
+            integer(v+"tune", label("Transpose").c_str());
+            integer(v+"fine", label("Fine").c_str());
         }
         const std::vector<std::string> beats{"1 bar", "1/2", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"};
         auto lfoSync = beats;
@@ -142,27 +147,27 @@ private:
         for (int i = 1; i <= 2; ++i) {
             const std::string l = "lfo" + std::to_string(i) + "_";
             options(l+"wave", ("Shape " + std::to_string(i)).c_str(), {"Tri", "Saw", "Square", "S&H"});
-            slider(l+"hz", ("Rate " + std::to_string(i)).c_str(), "Hz", .01f, 24);
+            slider(l+"hz", ("Rate " + std::to_string(i)).c_str(), "Hz");
             options(l+"sync", ("Tempo " + std::to_string(i)).c_str(), lfoSync);
         }
-        slider("env_a", "Attack", "ms", 1, 3000, 0);
-        slider("env_d", "Decay", "ms", 1, 3000, 0);
-        slider("env_s", "Sustain", "", 0, 1);
-        slider("env_r", "Release", "ms", 1, 5000, 0);
+        slider("env_a", "Attack", "ms", 0);
+        slider("env_d", "Decay", "ms", 0);
+        slider("env_s", "Sustain", "");
+        slider("env_r", "Release", "ms", 0);
         for (int i = 1; i <= 4; ++i) {
             const std::string m = "mod" + std::to_string(i) + "_";
             options(m+"source", ("Source " + std::to_string(i)).c_str(), {"Off", "LFO 1", "LFO 2", "Env"});
             options(m+"dest", ("Target " + std::to_string(i)).c_str(), {"Cutoff", "Resonance", "Width 1", "Width 2", "Width 3",
                                        "Pitch 1", "Pitch 2", "Pitch 3", "Level"});
-            slider(m+"amount", ("Depth " + std::to_string(i)).c_str(), "", -1, 1);
+            slider(m+"amount", ("Depth " + std::to_string(i)).c_str(), "");
         }
         options("arp", "Pattern", {"Off", "Up", "Down", "Up-Down", "Random", "Chip Chord"});
         options("division", "Division", beats);
-        integer("octaves", "Octaves", 1, 4);
-        slider("gate", "Gate", "", .05f, .95f);
-        integer("chip_hz", "Step Hz", 10, 160);
-        integer("chip_step2", "Step 2", -12, 24);
-        integer("chip_step3", "Step 3", -12, 24);
+        integer("octaves", "Octaves");
+        slider("gate", "Gate", "");
+        integer("chip_hz", "Step Hz");
+        integer("chip_step2", "Step 2");
+        integer("chip_step3", "Step 3");
     }
 
     void registerFactoryPresets()

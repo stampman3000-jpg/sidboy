@@ -176,6 +176,27 @@ int main(void)
     sid_synth_render(synth, NULL, NULL, 1);
     check(gate(0) && !gate(1) && !gate(2), "poly pattern did not restart on voice one");
     expect_note(0, 64);
+
+    sid_synth_reset(synth);
+    sid_defaults(params);
+    params[SB_ARP] = SB_UP;
+    params[SB_OCT] = 0;
+    params[SB_TICK] = 0;
+    sid_synth_params(synth, params);
+    sid_synth_midi(synth, 0x90, 60, 100);
+    sid_synth_render(synth, NULL, NULL, 2001);
+    check(chip.rising[0] == 2, "zero octaves or control rate stopped the pattern");
+    expect_note(0, 60);
+
+    sid_synth_midi(synth, 0xb0, 123, 0);
+    params[SB_ARP] = SB_CHORD;
+    params[SB_CHIP_HZ] = 0;
+    sid_synth_params(synth, params);
+    sid_synth_midi(synth, 0x90, 60, 100);
+    sid_synth_render(synth, NULL, NULL, 800);
+    expect_note(0, 60);
+    sid_synth_render(synth, NULL, NULL, 1);
+    expect_note(0, 64);
     sid_synth_destroy(synth);
-    puts("Register checks passed for poly, legato, 8580, waveform mixing, filter, patterns, chip chord and matrix");
+    puts("Register checks passed for voices, waveforms, filter, patterns, chip chord, matrix and parameter limits");
 }

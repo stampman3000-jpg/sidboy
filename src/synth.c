@@ -50,6 +50,71 @@ struct SidSynth {
 };
 
 static const double beat_lengths[] = {4, 2, 1, .5, 1.0/3.0, .25, 1.0/6.0, .125};
+enum { BEAT_COUNT = sizeof(beat_lengths) / sizeof(beat_lengths[0]) };
+
+#define VOICE_RANGES(base) \
+    [(base) + SB_TRI] = {0, 1}, \
+    [(base) + SB_SAW] = {0, 1}, \
+    [(base) + SB_PULSE] = {0, 1}, \
+    [(base) + SB_NOISE] = {0, 1}, \
+    [(base) + SB_WIDTH] = {1, 4094}, \
+    [(base) + SB_ATTACK] = {0, 15}, \
+    [(base) + SB_DECAY] = {0, 15}, \
+    [(base) + SB_SUSTAIN] = {0, 15}, \
+    [(base) + SB_RELEASE] = {0, 15}, \
+    [(base) + SB_RING] = {0, 1}, \
+    [(base) + SB_SYNC] = {0, 1}, \
+    [(base) + SB_TUNE] = {-24, 24}, \
+    [(base) + SB_FINE] = {-50, 50}
+
+#define LFO_RANGES(base) \
+    [base] = {0, 3}, \
+    [(base) + 1] = {.01f, 24}, \
+    [(base) + 2] = {0, BEAT_COUNT}
+
+#define MOD_RANGES(base) \
+    [base] = {SB_MOD_OFF, SB_MOD_ENV}, \
+    [(base) + 1] = {SB_DEST_CUTOFF, SB_DESTS - 1}, \
+    [(base) + 2] = {-1, 1}
+
+const SidParamRange sid_param_ranges[SB_PARAMS] = {
+    [SB_VOLUME] = {0, 1},
+    [SB_MODEL] = {0, 1},
+    [SB_MODE] = {SB_MONO, SB_POLY},
+    [SB_TICK] = {50, 1000},
+    [SB_CUTOFF] = {0, 2047},
+    [SB_RESONANCE] = {0, 15},
+    [SB_LOW] = {0, 1},
+    [SB_BAND] = {0, 1},
+    [SB_HIGH] = {0, 1},
+    [SB_ROUTE1] = {0, 1},
+    [SB_ROUTE2] = {0, 1},
+    [SB_ROUTE3] = {0, 1},
+    VOICE_RANGES(SB_VOICE1),
+    VOICE_RANGES(SB_VOICE2),
+    VOICE_RANGES(SB_VOICE3),
+    LFO_RANGES(SB_LFO1),
+    LFO_RANGES(SB_LFO2),
+    [SB_ENV_A] = {1, 3000},
+    [SB_ENV_D] = {1, 3000},
+    [SB_ENV_S] = {0, 1},
+    [SB_ENV_R] = {1, 5000},
+    MOD_RANGES(SB_MOD1),
+    MOD_RANGES(SB_MOD2),
+    MOD_RANGES(SB_MOD3),
+    MOD_RANGES(SB_MOD4),
+    [SB_ARP] = {SB_DIRECT, SB_CHORD},
+    [SB_DIV] = {0, BEAT_COUNT - 1},
+    [SB_OCT] = {1, 4},
+    [SB_GATE] = {.05f, .95f},
+    [SB_CHIP_HZ] = {10, 160},
+    [SB_STEP2] = {-12, 24},
+    [SB_STEP3] = {-12, 24},
+};
+
+#undef VOICE_RANGES
+#undef LFO_RANGES
+#undef MOD_RANGES
 
 static float clamp(float v, float lo, float hi) { return fminf(hi, fmaxf(lo, v)); }
 static int choice(const SidSynth *s, int p) { return (int)s->params[p]; }
@@ -231,11 +296,21 @@ static void restart_pattern(SidSynth *s)
 
 void sid_synth_params(SidSynth *s, const float p[SB_PARAMS])
 {
-    if (p[SB_MODE] != s->params[SB_MODE] || p[SB_ARP] != s->params[SB_ARP]) {
+    const int previous_mode = choice(s, SB_MODE);
+    const int previous_arp = choice(s, SB_ARP);
+    const float previous_tick = s->params[SB_TICK];
+    for (int i = 0; i < SB_PARAMS; ++i) {
+        const SidParamRange range = sid_param_ranges[i];
+        s->params[i] = clamp(p[i], range.minimum, range.maximum);
+    }
+
+    const int mode = choice(s, SB_MODE);
+    const int arp = choice(s, SB_ARP);
+    if (mode != previous_mode || arp != previous_arp) {
         release_all(s);
         restart_pattern(s);
-        if (p[SB_ARP] == SB_DIRECT && s->held_count > 0) {
-            if (p[SB_MODE] == SB_POLY) {
+        if (arp == SB_DIRECT && s->held_count > 0) {
+            if (mode == SB_POLY) {
                 const int start = s->held_count > 3 ? s->held_count - 3 : 0;
                 for (int i = start; i < s->held_count; ++i)
                     gate_voice(s, i - start, s->key_order[i], false);
@@ -244,8 +319,7 @@ void sid_synth_params(SidSynth *s, const float p[SB_PARAMS])
             }
         }
     }
-    if (p[SB_TICK] != s->params[SB_TICK]) s->tick_remaining = 0;
-    memcpy(s->params, p, sizeof(s->params));
+    if (s->params[SB_TICK] != previous_tick) s->tick_remaining = 0;
     s->dirty = true;
 }
 
