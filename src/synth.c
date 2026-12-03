@@ -423,8 +423,9 @@ static void sequence_step(SidSynth *s, int seq)
         s->arp_remaining += s->rate / s->params[SB_CHIP_HZ];
         return;
     }
+    const int voice = s->arp_step % 3;
     const int note = arpeggio_note(s, seq);
-    if (choice(s, SB_MODE) == SB_POLY) gate_voice(s, 0, note, false);
+    if (choice(s, SB_MODE) == SB_POLY) gate_voice(s, voice, note, false);
     else mono_note(s, note, false);
     envelope_start(s);
     const double period = s->rate * 60.0 / s->bpm * beat_lengths[choice(s, SB_DIV)];

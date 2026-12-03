@@ -152,6 +152,30 @@ int main(void)
     sid_synth_midi(synth, 0xb0, 123, 0);
     sid_synth_render(synth, NULL, NULL, 1);
     check(!gate(0) && !gate(1) && !gate(2), "all notes off left a gate open");
+
+    sid_synth_reset(synth);
+    sid_defaults(params);
+    params[SB_MODE] = SB_POLY;
+    params[SB_ARP] = SB_UP;
+    params[SB_VOICE2 + SB_FINE] = 0;
+    params[SB_VOICE3 + SB_TUNE] = 0;
+    sid_synth_tempo(synth, 60);
+    sid_synth_params(synth, params);
+    sid_synth_midi(synth, 0x90, 67, 100);
+    sid_synth_midi(synth, 0x90, 60, 100);
+    for (int step = 0; step < 4; ++step) {
+        const int voice = step % 3;
+        sid_synth_render(synth, NULL, NULL, 1);
+        for (int v = 0; v < 3; ++v)
+            check(gate(v) == (v == voice), "poly pattern gated the wrong voice");
+        expect_note(voice, step % 2 == 0 ? 60 : 67);
+        sid_synth_render(synth, NULL, NULL, 1999);
+    }
+    sid_synth_midi(synth, 0xb0, 123, 0);
+    sid_synth_midi(synth, 0x90, 64, 100);
+    sid_synth_render(synth, NULL, NULL, 1);
+    check(gate(0) && !gate(1) && !gate(2), "poly pattern did not restart on voice one");
+    expect_note(0, 64);
     sid_synth_destroy(synth);
-    puts("Register checks passed for poly, legato, 8580, waveform mixing, filter, arp, chip chord and matrix");
+    puts("Register checks passed for poly, legato, 8580, waveform mixing, filter, patterns, chip chord and matrix");
 }
