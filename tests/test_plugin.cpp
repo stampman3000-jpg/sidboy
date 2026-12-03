@@ -151,7 +151,7 @@ int main(int argc, char **argv)
     require(entry != nullptr, "missing VST plugin entry");
     AEffect *plugin = entry(host);
     require(plugin && plugin->uniqueID == 0x53623031 && plugin->numParams == SB_PARAMS &&
-            plugin->numPrograms == 16 && plugin->numOutputs == 2, "unexpected Sidboy ABI");
+            plugin->numPrograms == 32 && plugin->numOutputs == 2, "unexpected Sidboy ABI");
     Session session{*plugin};
     session.dispatch(effSetSampleRate, 0, 0, nullptr, sample_rate);
     session.dispatch(effSetBlockSize, 0, frames);

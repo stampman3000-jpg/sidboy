@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
-"""Build the Sidboy Play panel and group the SDK-generated edit pages."""
+"""Build the Sidboy workbench using the SDK parameters, overlays and Q-Links."""
 import argparse
 import json
 from pathlib import Path
+from shutil import copyfile
 import sys
+from tempfile import TemporaryDirectory
 
-from gen_art import CENTERS, DIAL_Y, FRAMES, PANEL_ARGB, PLAY_CONTROLS, SIZE, main as render_art
+from editor_layout import (
+    AMOUNT_FRAMES, DIAL_FRAMES, DIAL_SIDES, EDITOR_PANELS,
+    amount_box, dial_box, readout, segment_boxes, toggle_box,
+)
+from gen_art import (
+    PLAY_ACCENT, PLAY_CONTROLS, PLAY_EDGE, PLAY_INK, PLAY_STATUS, main as render_art, segment_stem,
+)
 
 
 def child(obj, key):
@@ -17,43 +25,144 @@ def set_value(obj, key, value):
     obj[index] = (key, value)
 
 
+def rect(box):
+    return " ".join(str(value) for value in box)
+
+
+def live_value(ui, name, box, size, align, remap=()):
+    data = ui.label_data("Value", f"ff{PLAY_INK[1:]}", size, f"{align} verticallyCentred")
+    set_value(child(child(data, "textStyle"), "font"), "style", "SemiBold")
+    return ui.entry(name, "Label", data, rect(box), "No", "Hide", "Always", remap=remap)
+
+
+def focus_data(ui):
+    return ui.obj(("version", 1), ("backgroundColour", "00000000"),
+                  ("outlineColour", f"ff{PLAY_ACCENT[1:]}"), ("backgroundInset", 1.0),
+                  ("outlineThickness", 3.0))
+
+
 def play_panel(ui, indices):
-    knob_actions = [
-        ui.action("Mouse Down", "Q-Link", "Data"),
-        ui.action("Double Click", "Show Overlay", "Data", "knob overlay"),
-        ui.action("Enter Pressed", "Show Overlay", "Data", "knob overlay"),
-    ]
-    focused = ui.obj(("version", 1), ("backgroundColour", "0db787fa"),
-                     ("outlineColour", "ffb787fa"), ("backgroundInset", 3.0), ("outlineThickness", 2.0))
-    knob = ui.component_definition(knob_actions, [
-        ui.entry("focus", "Focus", focused, f"0 0 {SIZE} {SIZE}", "No", "Show", "WhenFocussed"),
-        ui.entry("dial", "Knob", ui.knob_filmstrip_data("play-dial.png", FRAMES, "Vertical"),
-                 f"0 0 {SIZE} {SIZE}", "No", "Show", "Always"),
-    ], "00000000")
-    definition = ui.obj(("key", "sidboyPlayKnob"), ("value", knob))
-
-    def value(name, box, size, justification):
-        return ui.entry(name, "Label", ui.label_data("Value", "ffe8d6ff", size, justification),
-                        box, "No", "Hide", "Always", remap=(("Data", f"Parameter {indices[name]}"),))
-
-    children = [value("SID", "895 77 135 38", 31, "left"),
-                value("Voice Mode", "1059 77 160 38", 31, "left")]
+    actions = ui.control_actions("knob overlay")
+    focused = focus_data(ui)
+    children = [live_value(ui, name, box, 29, "left", remap=(("Data", f"Parameter {indices[name]}"),))
+                for name, _, box in PLAY_STATUS]
+    definitions = []
     quick = []
-    for x, (name, _) in zip(CENTERS, PLAY_CONTROLS, strict=True):
-        index = indices[name]
+    for position, control in enumerate(PLAY_CONTROLS, 1):
+        index = indices[control.name]
         quick.append(index)
-        children.append(value(name, f"{x-100} 196 200 46", 34,
-                              "horizontallyCentred verticallyCentred"))
-        children.append(ui.entry(name, "sidboyPlayKnob", ui.slider_data(),
-                                 f"{x-SIZE//2} {DIAL_Y} {SIZE} {SIZE}",
+        key = f"sidboyPlayQ{position}"
+
+        x, y, width, height = control.bounds
+        cx, cy = control.center
+        side = control.dial_size
+        dial = (cx - x - side // 2, cy - y - side // 2, side, side)
+        label_x, label_y, label_w, label_h = control.value_bounds
+        label = (label_x - x, label_y - y, label_w, label_h)
+        components = [
+            ui.entry("focus", "Focus", focused, rect((0, 0, width, height)),
+                     "No", "Show", "WhenFocussed"),
+            ui.entry("dial", "Knob", ui.knob_filmstrip_data(control.filmstrip, control.frames, "Vertical"),
+                     rect(dial), "No", "Show", "Always"),
+            live_value(ui, "value", label, control.value_size, control.value_align),
+        ]
+        definition = ui.component_definition(actions, components, "00000000")
+        definitions.append(ui.obj(("key", key), ("value", definition)))
+        children.append(ui.entry(control.name, key, ui.slider_data(), rect(control.bounds),
                                  "Yes", "Hide", "Always", remap=(("Data", f"Parameter {index}"),)))
+
+    x, y, widths, heights = zip(*(control.bounds for control in PLAY_CONTROLS), strict=True)
+    left, top = min(x), min(y)
+    right = max(a + b for a, b in zip(x, widths, strict=True))
+    bottom = max(a + b for a, b in zip(y, heights, strict=True))
+    qlink = rect((left - 10, top - 10, right - left + 20, bottom - top + 20))
     play = ui.obj(("version", 1), ("tabName", "PLAY"), ("fnKeyIndex", 0), ("fnKeySubIndex", 0),
-                  ("componentDefinition", ui.component_definition([], children, PANEL_ARGB, bg_image="play.png")),
-                  ("qlinkBoundsData", [f"{CENTERS[0]-SIZE//2-10} {DIAL_Y-10} {CENTERS[-1]-CENTERS[0]+SIZE+20} {SIZE+20}"]))
-    return definition, play, quick
+                  ("componentDefinition", ui.component_definition([], children, f"ff{PLAY_EDGE[1:]}",
+                                                                  bg_image="play.png")),
+                  ("qlinkBoundsData", [qlink]))
+    return definitions, play, quick
 
 
-def finish(ui, directory, indices):
+def editor_components(ui, slot, template, widget, choices):
+    box = slot.box
+
+    def bounds(child_box):
+        return rect((child_box.x - box.x, child_box.y - box.y, child_box.w, child_box.h))
+
+    def button(name, child_box, image, number, count):
+        data = ui.button_data(f"wb-{image}-on.png", f"wb-{image}-off.png", number, count)
+        return ui.entry(name, "Button", data, bounds(child_box), "No", "Show", "Always")
+
+    children = [ui.entry("focus", "Focus", focus_data(ui), rect((0, 0, box.w, box.h)),
+                         "No", "Show", "WhenFocussed")]
+    if slot.face == "toggle" and widget in ("toggle", "toggleMenu"):
+        children.append(button("switch", toggle_box(slot), "toggle", 1, 1))
+    elif slot.face == "radio" and widget.startswith("radio"):
+        if not 2 <= len(choices) <= 4:
+            raise ValueError(f"{slot.name} needs two to four radio choices")
+        # Print each caption on its key so a separate label cannot cover the hit target.
+        for i, (segment, choice) in enumerate(zip(segment_boxes(slot, len(choices)), choices, strict=True)):
+            children.append(button(f"key {i}", segment, segment_stem(choice), i, len(choices)))
+    elif slot.face in DIAL_SIDES or slot.face == "amount":
+        if not widget.startswith("knob"):
+            raise ValueError(f"{slot.name} needs a knob slot in ui.json")
+        lateral = slot.face == "amount"
+        control = amount_box(slot) if lateral else dial_box(slot)
+        data = ui.knob_filmstrip_data(f"wb-{slot.face}.png", AMOUNT_FRAMES if lateral else DIAL_FRAMES,
+                                     "Horizontal" if lateral else "Vertical")
+        children.append(ui.entry("dial", "Knob", data, bounds(control), "No", "Show", "Always"))
+        value, size, align = readout(slot)
+        relative = (value.x - box.x, value.y - box.y, value.w, value.h)
+        children.append(live_value(ui, "value", relative, size, align))
+    else:
+        raise ValueError(f"{slot.name} has no workbench layout for {widget}")
+
+    return ui.component_definition(child(template, "actions"), children, "00000000")
+
+
+def editor_bank_bounds(ui, mapping, boxes):
+    # The four bounds follow the original hardware banks, independent of screen position.
+    result = []
+    for column in range(4):
+        indices = [mapping["Q-Links"][f"Q-Link {ui.slot_qlink(row, column)}"] for row in range(4)]
+        members = [boxes[index] for index in indices if index >= 0]
+        if members:
+            gap = 8
+            left, top = min(box.x for box in members), min(box.y for box in members)
+            right, bottom = max(box.right for box in members), max(box.bottom for box in members)
+            result.append(rect((left - gap, top - gap, right - left + 2 * gap, bottom - top + 2 * gap)))
+    return result
+
+
+def editor_panel(ui, tab, mapping, templates, params, definitions):
+    panel = EDITOR_PANELS[child(tab, "tabName")]
+    slots = {slot.name: slot for slot in panel.slots}
+    entries = child(child(tab, "componentDefinition"), "componentsData")
+    controls = [entry for entry in entries if child(child(entry, "bounds"), "acceptsHWFocus") == "Yes"]
+    if set(slots) != {child(child(entry, "componentData"), "name") for entry in controls}:
+        raise ValueError(f"{panel.title} artwork and ui.json have different controls")
+
+    boxes = {}
+    for entry in controls:
+        data = child(entry, "componentData")
+        name, widget = child(data, "name"), child(data, "type")
+        slot, param = slots[name], params[name]
+        styles = (slot.face, slot.box.w, slot.box.h, bool(slot.label), widget, tuple(param["choices"]))
+        if styles not in definitions:
+            key = f"sidboyEditor{len(definitions) + 1}"
+            definition = editor_components(ui, slot, templates[widget], widget, param["choices"])
+            definitions[styles] = ui.obj(("key", key), ("value", definition))
+        set_value(data, "type", child(definitions[styles], "key"))
+        set_value(child(entry, "bounds"), "bounds", rect(slot.box))
+        boxes[param["index"]] = slot.box
+
+    editor = ui.component_definition([], controls, f"ff{PLAY_EDGE[1:]}", bg_image=panel.image)
+    set_value(tab, "componentDefinition", editor)
+    limits = editor_bank_bounds(ui, mapping, boxes) if panel.bank_outline else []
+    set_value(tab, "qlinkBoundsData", limits)
+
+
+def finish(ui, directory, params):
     tui_path = directory / "TUI.json"
     qlinks_path = directory / "Q-Links.json"
     tui = json.loads(tui_path.read_text(), object_pairs_hook=ui.Obj)
@@ -61,10 +170,13 @@ def finish(ui, directory, indices):
     page = child(tui, "pageData")
     tabs = child(page, "tabs")
     maps = qlinks["Screen Mode Q-Links"]["map"]
+    local_defs = child(child(page, "componentDefinitions"), "localComponentDefinitions")
+    templates = {child(entry, "key"): child(entry, "value") for entry in local_defs}
+    editor_defs = {}
 
     placements = {
         "VOICE 1": (1, 0), "VOICE 2": (1, 1), "VOICE 3": (1, 2), "PATTERN": (2, 0),
-        "EDIT": (3, 0), "MOD": (3, 1), "MATRIX": (3, 2),
+        "EDIT": (3, 0), "MOD": (4, 0), "MATRIX": (5, 0),
     }
     bound = []
     for tab, mapping in zip(tabs, maps, strict=True):
@@ -72,11 +184,16 @@ def finish(ui, directory, indices):
         set_value(tab, "fnKeyIndex", key)
         set_value(tab, "fnKeySubIndex", sub)
         mapping.update(Tab=key+1, SubTab=sub+1)
+        editor_panel(ui, tab, mapping, templates, params, editor_defs)
         bound.append(((key, sub), tab, mapping))
     bound.sort(key=lambda row: row[0])
 
-    definition, play, quick = play_panel(ui, indices)
-    child(child(page, "componentDefinitions"), "localComponentDefinitions").append(definition)
+    indices = {name: param["index"] for name, param in params.items()}
+    definitions, play, quick = play_panel(ui, indices)
+    overlays = {"knob overlay", "knob overlay bipolar", "menu overlay"}
+    local_defs[:] = [entry for entry in local_defs if child(entry, "key") in overlays]
+    local_defs.extend(editor_defs.values())
+    local_defs.extend(definitions)
     tabs[:] = [play] + [tab for _, tab, _ in bound]
     maps[:] = [{
         "Tab": 1, "SubTab": 1, "Bank Direction": "RowTopDown",
@@ -105,12 +222,24 @@ def main():
     import gen_ui as ui
 
     params = json.loads(args.params.read_text())["params"]
-    indices = {p["name"]: p["index"] for p in params}
-    render_art(args.output)
-    ui.generate(str(args.params), str(args.layout), str(args.output), str(args.output),
-                quiet=True, kit_cache=str(args.cache))
-    finish(ui, args.output, indices)
-    print("Generated Sidboy Play panel and four MPC function-key groups")
+    by_name = {param["name"]: param for param in params}
+    radio_names = {slot.name for panel in EDITOR_PANELS.values() for slot in panel.slots
+                   if slot.face == "radio"}
+    radio_choices = sorted({choice for name in radio_names for choice in by_name[name]["choices"]})
+    with TemporaryDirectory(prefix="sidboy-skin-") as staging:
+        studio = Path(staging)
+        art = studio / "art"
+        sdk_output = studio / "sdk"
+        render_art(art, radio_choices)
+        ui.generate(str(args.params), str(args.layout), str(sdk_output), str(art),
+                    quiet=True, kit_cache=str(args.cache))
+        finish(ui, sdk_output, by_name)
+        args.output.mkdir(parents=True, exist_ok=True)
+        for image in art.glob("*.png"):
+            copyfile(image, args.output / image.name)
+        for name in ("Q-Links.json", "TUI.json"):
+            copyfile(sdk_output / name, args.output / name)
+    print("Generated all eight Sidboy workbench pages")
 
 
 if __name__ == "__main__":

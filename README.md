@@ -17,9 +17,9 @@ to three held notes to the three voices.
 - **VOICE 1–3** share a function key. Enable waveform buttons independently
   to combine them. Ring applies to the triangle component. Ring and hard sync
   use the preceding SID oscillator, in the order 3 → 1 → 2 → 3.
-- **MOD**, a subtab of Edit, has two LFOs and a software ADSR. LFOs run freely or follow host
+- **MOD** has two LFOs and a software ADSR. LFOs run freely or follow host
   tempo. The software envelope can drive any destination on the matrix page.
-- **MATRIX**, a subtab of Edit, routes four signed modulation amounts to cutoff, resonance,
+- **MATRIX** routes four signed modulation amounts to cutoff, resonance,
   individual pulse widths and pitches, or level.
 - **PATTERN** sets a tempo-synced note order, octave span and gate length. Patterns
   begin on the first held note. Chip Chord holds the gate while cycling the
@@ -34,6 +34,13 @@ waveforms differ from the 8580.
 Kiln Lead · Soft Relay · Tar Bass · Clockwork Fifth · Cinder Steps · Thin Glass ·
 Dust Needle · Violet Sync · Bend Alloy · Pollen Pad · Down the Coil · False Contact ·
 Paper Current · Open Circuit · Glaze Strike · Last Orbit
+
+The next 16 add slower pads, soft keys, melodic leads and tuned patterns.
+
+- Moon Loom · Satin Bloom · Cloud Reed · Opal Choir
+- Petal Keys · Porcelain Bell · Amber Dew · Wren Harp
+- Daybreak Lead · Ribbon Pulse · Velvet Fifth · Honey Bass
+- Lattice Rain · Lantern Steps · Blue Major · Dusk Add Nine
 
 ## Build locally
 

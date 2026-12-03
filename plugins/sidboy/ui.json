@@ -1,13 +1,13 @@
 {
   "style": {
     "background": "ff0b0a0d",
-    "accent": "ffb787fa",
-    "text": "fff1e9fc",
-    "muted": "ffc4b4d5"
+    "accent": "ff933b29",
+    "text": "ff212a28",
+    "muted": "ff555448"
   },
   "kit": {
-    "theme": "violet",
-    "accent": "ffb787fa"
+    "theme": "amber",
+    "accent": "ff933b29"
   },
   "qlinkGroups": "columns",
   "pages": [
