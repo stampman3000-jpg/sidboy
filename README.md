@@ -22,18 +22,21 @@ after a manual edit so it reads the new entry.
 
 ## Play and edit
 
-- **PLAY** puts Cutoff, Resonance, Voice 2 Pulse Width and Voice 1 Release on
-  the four Q-Links. Tap a knob to focus it for the data wheel. Select factory
-  patches with the MPC's preset picker.
+- **PLAY** puts 16 immediate sound-shaping controls across four Q-Link rows
+  (Tone: Cutoff, Resonance, Filter Mode, Pulse Width; Envelope: global Attack,
+  Decay, Sustain, Release offsets; Character: Grit, Detune, PWM Depth, LFO to
+  Filter; Movement: Vibrato, Arp Rate, Filter Env, Volume). Tap a control to
+  focus it for the data wheel. Select factory patches with the MPC's preset
+  picker.
 - **EDIT** selects the chip, voice mode and control rate. Use 50 Hz for stepped
   modulation or up to 1 kHz for finer changes. Filter mode buttons combine, and
   the three voice buttons route the respective voices into the filter.
 - **VOICE 1–3** share a function key. Enable waveform buttons independently
   to combine them. Ring applies to the triangle component. Ring and hard sync
   use the preceding SID oscillator, in the order 3 → 1 → 2 → 3.
-- **MOD (F5)** has two LFOs and a software ADSR. LFOs run freely or follow host
+- **MOD**, a subtab of Edit, has two LFOs and a software ADSR. LFOs run freely or follow host
   tempo. The software envelope can drive any destination on the matrix page.
-- **MATRIX (F6)** routes four signed modulation amounts to cutoff, resonance,
+- **MATRIX**, a subtab of Edit, routes four signed modulation amounts to cutoff, resonance,
   individual pulse widths and pitches, or level.
 - **PATTERN** sets a tempo-synced note order, octave span and gate length. Up,
   Down and Up-Down (Bounce) step through the held notes in pitch order across

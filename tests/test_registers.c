@@ -197,6 +197,111 @@ int main(void)
     expect_note(0, 60);
     sid_synth_render(synth, NULL, NULL, 1);
     expect_note(0, 64);
+
+    // Play page neutral defaults and global macro / offset checks
+    sid_synth_reset(synth);
+    sid_defaults(params);
+    for (int p = SB_PLAY_FILTER; p < SB_PARAMS; ++p)
+        check(params[p] == 0.0f, "new Play parameter default is not neutral zero");
+
+    // Baseline patch with distinct per-voice ADSR, PW, filter combo (LP+HP), noise V2, muted carrier V3
+    params[SB_LOW] = params[SB_HIGH] = 1;
+    params[SB_BAND] = 0;
+    params[SB_VOICE1 + SB_SAW] = 1;
+    params[SB_VOICE1 + SB_WIDTH] = 1500;
+    params[SB_VOICE1 + SB_ATTACK] = 2; params[SB_VOICE1 + SB_DECAY] = 4;
+    params[SB_VOICE1 + SB_SUSTAIN] = 10; params[SB_VOICE1 + SB_RELEASE] = 5;
+    params[SB_VOICE2 + SB_PULSE] = 0; params[SB_VOICE2 + SB_NOISE] = 1;
+    params[SB_VOICE2 + SB_WIDTH] = 2200;
+    params[SB_VOICE2 + SB_ATTACK] = 14; params[SB_VOICE2 + SB_DECAY] = 1;
+    params[SB_VOICE2 + SB_SUSTAIN] = 3; params[SB_VOICE2 + SB_RELEASE] = 13;
+    params[SB_VOICE2 + SB_FINE] = 0;
+    params[SB_VOICE3 + SB_TRI] = 0; // muted carrier
+    params[SB_VOICE3 + SB_TUNE] = 0;
+    sid_synth_params(synth, params);
+    sid_synth_midi(synth, 0x90, 60, 100);
+    sid_synth_render(synth, NULL, NULL, 1);
+    uint8_t baseline[25];
+    memcpy(baseline, chip.reg, sizeof(baseline));
+    check(baseline[0x18] == 0x5f, "Patch filter mode did not preserve LP+HP");
+    check(baseline[5] == 0x24 && baseline[6] == 0xa5, "V1 baseline ADSR mismatch");
+    check(baseline[12] == 0xe1 && baseline[13] == 0x3d, "V2 baseline ADSR mismatch");
+
+    // Filter Mode override: LP, BP, HP, and back to Patch
+    params[SB_PLAY_FILTER] = SB_FILTER_LP; sid_synth_params(synth, params); sid_synth_render(synth, NULL, NULL, 1);
+    check(chip.reg[0x18] == 0x1f, "Filter Mode LP failed");
+    params[SB_PLAY_FILTER] = SB_FILTER_BP; sid_synth_params(synth, params); sid_synth_render(synth, NULL, NULL, 1);
+    check(chip.reg[0x18] == 0x2f, "Filter Mode BP failed");
+    params[SB_PLAY_FILTER] = SB_FILTER_HP; sid_synth_params(synth, params); sid_synth_render(synth, NULL, NULL, 1);
+    check(chip.reg[0x18] == 0x4f, "Filter Mode HP failed");
+    params[SB_PLAY_FILTER] = SB_FILTER_PATCH; sid_synth_params(synth, params); sid_synth_render(synth, NULL, NULL, 1);
+    check(chip.reg[0x18] == baseline[0x18], "Filter Mode Patch did not restore patch filter");
+
+    // Global PW offset shifts all voices and restores cleanly at 0
+    params[SB_PLAY_PW] = 25; sid_synth_params(synth, params); sid_synth_render(synth, NULL, NULL, 1);
+    check((chip.reg[2] | (chip.reg[3] << 8)) > 1500, "PW offset did not raise V1 PW");
+    check((chip.reg[9] | (chip.reg[10] << 8)) > 2200, "PW offset did not raise V2 PW");
+    params[SB_PLAY_PW] = 0; sid_synth_params(synth, params); sid_synth_render(synth, NULL, NULL, 1);
+    check((chip.reg[2] | (chip.reg[3] << 8)) == 1500, "PW offset 0 did not restore V1 PW");
+
+    // Global ADSR offsets apply per-voice with clamping without overwriting per-voice values
+    params[SB_PLAY_ATTACK] = 3; params[SB_PLAY_DECAY] = -2;
+    params[SB_PLAY_SUSTAIN] = -4; params[SB_PLAY_RELEASE] = 4;
+    sid_synth_params(synth, params); sid_synth_render(synth, NULL, NULL, 1);
+    check(chip.reg[5] == 0x52 && chip.reg[6] == 0x69, "Global ADSR offset failed on V1");
+    check(chip.reg[12] == 0xf0 && chip.reg[13] == 0x0f, "Global ADSR clamping failed on V2");
+    params[SB_PLAY_ATTACK] = params[SB_PLAY_DECAY] = params[SB_PLAY_SUSTAIN] = params[SB_PLAY_RELEASE] = 0;
+    sid_synth_params(synth, params); sid_synth_render(synth, NULL, NULL, 1);
+    check(chip.reg[5] == baseline[5] && chip.reg[6] == baseline[6], "Global ADSR 0 did not restore V1");
+    check(chip.reg[12] == baseline[12] && chip.reg[13] == baseline[13], "Global ADSR 0 did not restore V2");
+
+    // Grit macro: progressive wave blend, sync & ring on pitched voices; noise & muted voices untouched
+    params[SB_PLAY_GRIT] = 0.85f; sid_synth_params(synth, params); sid_synth_render(synth, NULL, NULL, 1);
+    check((chip.reg[4] & 0x76) == 0x76, "High Grit did not engage blend + ring + sync on V1");
+    check((chip.reg[11] & 0xf0) == 0x80, "Grit corrupted pure noise V2 waveform");
+    check((chip.reg[18] & 0xf0) == 0x00, "Grit unmuted silent carrier V3");
+    params[SB_PLAY_GRIT] = 0.0f; sid_synth_params(synth, params); sid_synth_render(synth, NULL, NULL, 1);
+    check(chip.reg[4] == baseline[4] && chip.reg[11] == baseline[11] && chip.reg[18] == baseline[18],
+          "Grit 0 did not restore saved voice control registers");
+
+    // Detune spread: V1 anchored, V2 down, V3 up
+    const int base_f0 = frequency(0), base_f1 = frequency(1), base_f2 = frequency(2);
+    params[SB_PLAY_DETUNE] = 30; sid_synth_params(synth, params); sid_synth_render(synth, NULL, NULL, 1);
+    check(frequency(0) == base_f0, "Detune shifted V1 anchor pitch");
+    check(frequency(1) < base_f1 && frequency(2) > base_f2, "Detune did not spread V2 down and V3 up");
+    params[SB_PLAY_DETUNE] = 0; sid_synth_params(synth, params); sid_synth_render(synth, NULL, NULL, 1);
+    check(frequency(1) == base_f1 && frequency(2) == base_f2, "Detune 0 did not restore pitch");
+
+    // Play mod macros: PWM Depth, LFO->Filter, Vibrato, Filter Env
+    sid_synth_reset(synth);
+    sid_defaults(params);
+    params[SB_TICK] = 50;
+    params[SB_LFO1 + 1] = 4.0f;
+    params[SB_LFO2 + 1] = 5.0f;
+    params[SB_PLAY_PWM] = 0.5f;
+    params[SB_PLAY_LFO_FILT] = 0.5f;
+    params[SB_PLAY_VIBRATO] = 0.5f;
+    sid_synth_params(synth, params);
+    sid_synth_midi(synth, 0x90, 60, 100);
+    sid_synth_render(synth, NULL, NULL, 160);
+    const int pw_a = chip.reg[2] | (chip.reg[3] << 8);
+    const int cut_a = cutoff();
+    const int freq_a = frequency(0);
+    sid_synth_render(synth, NULL, NULL, 480);
+    check((chip.reg[2] | (chip.reg[3] << 8)) != pw_a, "Play PWM Depth did not modulate PW");
+    check(cutoff() != cut_a, "Play LFO->Filter did not modulate cutoff");
+    check(frequency(0) != freq_a, "Play Vibrato did not modulate pitch");
+
+    sid_synth_reset(synth);
+    sid_defaults(params);
+    params[SB_TICK] = 50;
+    params[SB_ENV_A] = 40;
+    params[SB_PLAY_FILT_ENV] = -0.3f;
+    sid_synth_params(synth, params);
+    sid_synth_midi(synth, 0x90, 60, 100);
+    sid_synth_render(synth, NULL, NULL, 320);
+    check(cutoff() < 1450, "Negative Play Filter Env did not pull cutoff down");
+
     sid_synth_destroy(synth);
-    puts("Register checks passed for voices, waveforms, filter, patterns, chip chord, matrix and parameter limits");
+    puts("Register checks passed for voices, waveforms, filter, patterns, chip chord, matrix, Play macros and parameter limits");
 }

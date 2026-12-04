@@ -110,6 +110,18 @@ const SidParamRange sid_param_ranges[SB_PARAMS] = {
     [SB_CHIP_HZ] = {10, 160},
     [SB_STEP2] = {-12, 24},
     [SB_STEP3] = {-12, 24},
+    [SB_PLAY_FILTER] = {SB_FILTER_PATCH, SB_FILTER_HP},
+    [SB_PLAY_PW] = {-100, 100},
+    [SB_PLAY_ATTACK] = {-15, 15},
+    [SB_PLAY_DECAY] = {-15, 15},
+    [SB_PLAY_SUSTAIN] = {-15, 15},
+    [SB_PLAY_RELEASE] = {-15, 15},
+    [SB_PLAY_GRIT] = {0, 1},
+    [SB_PLAY_DETUNE] = {0, 50},
+    [SB_PLAY_PWM] = {0, 1},
+    [SB_PLAY_LFO_FILT] = {0, 1},
+    [SB_PLAY_VIBRATO] = {0, 1},
+    [SB_PLAY_FILT_ENV] = {-1, 1},
 };
 
 #undef VOICE_RANGES
@@ -118,6 +130,8 @@ const SidParamRange sid_param_ranges[SB_PARAMS] = {
 
 static float clamp(float v, float lo, float hi) { return fminf(hi, fmaxf(lo, v)); }
 static int choice(const SidSynth *s, int p) { return (int)s->params[p]; }
+static int rounded(const SidSynth *s, int p) { return (int)lroundf(s->params[p]); }
+static int clamp_nibble(int v) { return v < 0 ? 0 : v > 15 ? 15 : v; }
 
 void sid_defaults(float p[SB_PARAMS])
 {
@@ -465,6 +479,22 @@ static void mod_tick(SidSynth *s)
     memset(s->mod, 0, sizeof(s->mod));
     for (int p = SB_MOD1; p <= SB_MOD4; p += 3)
         s->mod[choice(s, p+1)] += source[choice(s, p)] * s->params[p+2];
+    const float pwm = source[1] * (0.85f * s->params[SB_PLAY_PWM]);
+    if (pwm != 0.0f) {
+        s->mod[SB_DEST_PW1] += pwm;
+        s->mod[SB_DEST_PW2] += pwm;
+        s->mod[SB_DEST_PW3] += pwm;
+    }
+    const float lfo_filt = source[1] * (0.5f * s->params[SB_PLAY_LFO_FILT]);
+    if (lfo_filt != 0.0f) s->mod[SB_DEST_CUTOFF] += lfo_filt;
+    const float vib = source[2] * (s->params[SB_PLAY_VIBRATO] * (2.0f / 12.0f));
+    if (vib != 0.0f) {
+        s->mod[SB_DEST_PITCH1] += vib;
+        s->mod[SB_DEST_PITCH2] += vib;
+        s->mod[SB_DEST_PITCH3] += vib;
+    }
+    const float filt_env = source[3] * s->params[SB_PLAY_FILT_ENV];
+    if (filt_env != 0.0f) s->mod[SB_DEST_CUTOFF] += filt_env;
     s->dirty = true;
 }
 
@@ -508,39 +538,78 @@ static void sequence_step(SidSynth *s, int seq)
     s->arp_gate_open = true;
 }
 
+static void apply_grit(int voice, float grit, int *waveform, int *sync, int *ring)
+{
+    if (grit <= 0.0f || *waveform == 0 || *waveform == 0x80) return;
+    const int w = *waveform;
+    if (voice == 0) {
+        *waveform |= (w & 0x20) ? ((w & 0x40) ? 0x10 : 0x40) : 0x20;
+        if (grit >= 0.50f) { *ring = 1; *waveform |= 0x10; }
+        if (grit >= 0.75f) *sync = 1;
+    } else if (voice == 1) {
+        if (grit >= 0.25f) {
+            *waveform |= (w & 0x40) ? ((w & 0x20) ? 0x10 : 0x20) : 0x40;
+            *sync = 1;
+        }
+        if (grit >= 0.75f) { *ring = 1; *waveform |= 0x10; }
+    } else {
+        if (grit >= 0.50f) *waveform |= (w & 0x20) ? 0x40 : 0x20;
+        if (grit >= 0.75f) { *sync = 1; *ring = 1; *waveform |= 0x10; }
+    }
+}
+
 static void apply_registers(SidSynth *s)
 {
+    static const float detune_sign[3] = {0.0f, -1.0f, 1.0f};
     const int model = choice(s, SB_MODEL);
     if (model != s->model) {
         sid_chip_model(s->chip, model);
         s->model = model;
     }
+    const float pw_offset = 20.47f * s->params[SB_PLAY_PW];
+    const float detune = s->params[SB_PLAY_DETUNE];
+    const float grit = s->params[SB_PLAY_GRIT];
+    const int atk_off = rounded(s, SB_PLAY_ATTACK);
+    const int dec_off = rounded(s, SB_PLAY_DECAY);
+    const int sus_off = rounded(s, SB_PLAY_SUSTAIN);
+    const int rel_off = rounded(s, SB_PLAY_RELEASE);
     for (int i = 0; i < 3; ++i) {
         const Voice *v = &s->voices[i];
         const int p = SB_VOICE1 + 13*i;
         const int addr = 7*i;
-        const int pw = (int)clamp(s->params[p+SB_WIDTH] + 2047*s->mod[SB_DEST_PW1+i], 0, 4095);
-        const float pitch = clamp(v->note + s->params[p+SB_TUNE] + .01f*s->params[p+SB_FINE]
+        const int pw = (int)clamp(s->params[p+SB_WIDTH] + pw_offset + 2047*s->mod[SB_DEST_PW1+i], 0, 4095);
+        const float pitch = clamp(v->note + s->params[p+SB_TUNE]
+                                  + .01f*(s->params[p+SB_FINE] + detune_sign[i]*detune)
                                   + s->pitch_bend + 12*s->mod[SB_DEST_PITCH1+i], 0, 130);
         const int octave_note = (int)pitch;
         const float lo = s->frequencies[octave_note];
         const float hi = s->frequencies[octave_note+1];
         const unsigned freq = v->note < 0 ? 0 : (unsigned)clamp(lo+(hi-lo)*(pitch-octave_note), 0, 65535);
-        const int waveform = choice(s, p+SB_TRI)*0x10 | choice(s, p+SB_SAW)*0x20 |
-                             choice(s, p+SB_PULSE)*0x40 | choice(s, p+SB_NOISE)*0x80;
+        int waveform = choice(s, p+SB_TRI)*0x10 | choice(s, p+SB_SAW)*0x20 |
+                       choice(s, p+SB_PULSE)*0x40 | choice(s, p+SB_NOISE)*0x80;
+        int sync = choice(s, p+SB_SYNC);
+        int ring = choice(s, p+SB_RING);
+        apply_grit(i, grit, &waveform, &sync, &ring);
+        const int atk = clamp_nibble(choice(s, p+SB_ATTACK) + atk_off);
+        const int dec = clamp_nibble(choice(s, p+SB_DECAY) + dec_off);
+        const int sus = clamp_nibble(choice(s, p+SB_SUSTAIN) + sus_off);
+        const int rel = clamp_nibble(choice(s, p+SB_RELEASE) + rel_off);
         write_register(s, addr, freq & 255);
         write_register(s, addr+1, freq >> 8);
         write_register(s, addr+2, pw & 255);
         write_register(s, addr+3, pw >> 8);
-        write_register(s, addr+5, 16*choice(s,p+SB_ATTACK) + choice(s,p+SB_DECAY));
-        write_register(s, addr+6, 16*choice(s,p+SB_SUSTAIN) + choice(s,p+SB_RELEASE));
-        write_register(s, addr+4, waveform | (v->gate ? 1 : 0) |
-                       2*choice(s,p+SB_SYNC) | 4*choice(s,p+SB_RING));
+        write_register(s, addr+5, 16*atk + dec);
+        write_register(s, addr+6, 16*sus + rel);
+        write_register(s, addr+4, waveform | (v->gate ? 1 : 0) | 2*sync | 4*ring);
     }
     const int cutoff = (int)clamp(s->params[SB_CUTOFF]+2047*s->mod[SB_DEST_CUTOFF], 0, 2047);
     const int resonance = (int)clamp(s->params[SB_RESONANCE]+15*s->mod[SB_DEST_RES], 0, 15);
     const int routes = choice(s,SB_ROUTE1) | 2*choice(s,SB_ROUTE2) | 4*choice(s,SB_ROUTE3);
-    const int filter = 16*choice(s,SB_LOW) | 32*choice(s,SB_BAND) | 64*choice(s,SB_HIGH);
+    const int fmode = choice(s, SB_PLAY_FILTER);
+    const int filter = fmode == SB_FILTER_LP ? 16
+                     : fmode == SB_FILTER_BP ? 32
+                     : fmode == SB_FILTER_HP ? 64
+                     : (16*choice(s,SB_LOW) | 32*choice(s,SB_BAND) | 64*choice(s,SB_HIGH));
     write_register(s, 0x15, cutoff & 7);
     write_register(s, 0x16, cutoff >> 3);
     write_register(s, 0x17, 16*resonance | routes);

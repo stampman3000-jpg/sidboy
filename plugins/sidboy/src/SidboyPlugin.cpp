@@ -168,6 +168,18 @@ private:
         integer("chip_hz", "Step Hz");
         integer("chip_step2", "Step 2");
         integer("chip_step3", "Step 3");
+        options("play_filter", "Filter Mode", {"Patch", "LP", "BP", "HP"});
+        integer("play_pw", "PW Offset");
+        integer("play_attack", "Env Attack");
+        integer("play_decay", "Env Decay");
+        integer("play_sustain", "Env Sustain");
+        integer("play_release", "Env Release");
+        slider("play_grit", "Grit", "");
+        integer("play_detune", "Detune");
+        slider("play_pwm", "PWM Depth", "");
+        slider("play_lfo_filt", "LFO Filter", "");
+        slider("play_vibrato", "Vibrato", "");
+        slider("play_filt_env", "Filter Env", "");
     }
 
     void registerFactoryPresets()

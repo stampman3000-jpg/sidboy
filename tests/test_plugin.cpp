@@ -8,7 +8,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <dlfcn.h>
+#include <string>
+#include <vector>
 
 namespace {
 constexpr int frames = 256;
@@ -101,6 +104,124 @@ void presets(Session& host)
     }
 }
 
+void backward_compat(AEffect *(*entry)(audioMasterCallback), Session& session)
+{
+    // Verify original parameter indices 0..79 stayed intact and new Play params sit at 80..SB_PARAMS-1.
+    auto param_name = [&](int idx) {
+        char buf[64]{};
+        session.dispatch(effGetParamName, idx, 0, buf);
+        return std::string(buf);
+    };
+    require(param_name(SB_VOLUME) == "Level", "SB_VOLUME name/index changed");
+    require(param_name(SB_CUTOFF) == "Cutoff", "SB_CUTOFF name/index changed");
+    require(param_name(SB_DIV) == "Division", "SB_DIV name/index changed");
+    require(param_name(SB_STEP3) == "Step 3", "SB_STEP3 name/index changed");
+    require(param_name(SB_PLAY_FILTER) == "Filter Mode", "SB_PLAY_FILTER name/index mismatch");
+
+    // Every factory preset must keep all new Play macros at their neutral default.
+    const std::array<float, SB_PARAMS - SB_PLAY_FILTER> expected_norm = {
+        0.0f, // SB_PLAY_FILTER: Patch (0 of 0..3)
+        0.5f, // SB_PLAY_PW: 0 of -100..100
+        0.5f, // SB_PLAY_ATTACK: 0 of -15..15
+        0.5f, // SB_PLAY_DECAY: 0 of -15..15
+        0.5f, // SB_PLAY_SUSTAIN: 0 of -15..15
+        0.5f, // SB_PLAY_RELEASE: 0 of -15..15
+        0.0f, // SB_PLAY_GRIT: 0 of 0..1
+        0.0f, // SB_PLAY_DETUNE: 0 of 0..50
+        0.0f, // SB_PLAY_PWM: 0 of 0..1
+        0.0f, // SB_PLAY_LFO_FILT: 0 of 0..1
+        0.0f, // SB_PLAY_VIBRATO: 0 of 0..1
+        0.5f, // SB_PLAY_FILT_ENV: 0 of -1..1
+    };
+    auto param_display = [&](int idx) {
+        char buf[64]{};
+        session.dispatch(effGetParamDisplay, idx, 0, buf);
+        return std::string(buf);
+    };
+    for (int prog = 0; prog < session.plugin.numPrograms; ++prog) {
+        session.dispatch(effSetProgram, 0, prog);
+        require(param_display(SB_PLAY_FILTER) == "Patch", "factory preset Filter Mode is not Patch");
+        for (int i = SB_PLAY_FILTER; i < SB_PARAMS; ++i) {
+            const float got = session.plugin.getParameter(&session.plugin, i);
+            require(std::fabs(got - expected_norm[i - SB_PLAY_FILTER]) < 1e-4f,
+                    "factory preset has non-neutral Play parameter");
+        }
+    }
+
+    // Build a legacy v2 "MPCP" chunk containing only pre-rework param IDs (no play_* entries),
+    // load it into a fresh instance, and verify exact parameter + audio parity with a fresh Tar Bass instance.
+    session.dispatch(effSetProgram, 0, 2); // Tar Bass
+    void *chunk_ptr = nullptr;
+    const VstIntPtr full_size = session.dispatch(effGetChunk, 0, 0, &chunk_ptr);
+    require(chunk_ptr != nullptr && full_size > 16, "effGetChunk failed");
+    const auto *src = static_cast<const uint8_t *>(chunk_ptr);
+
+    std::vector<uint8_t> legacy;
+    auto put_u32 = [&](uint32_t v) {
+        for (int i = 0; i < 4; ++i) legacy.push_back(uint8_t(v >> (8 * i)));
+    };
+    auto get_u32 = [&](size_t off) {
+        uint32_t v = 0;
+        for (int i = 0; i < 4; ++i) v |= uint32_t(src[off + i]) << (8 * i);
+        return v;
+    };
+    require(std::memcmp(src, "MPCP", 4) == 0, "unexpected chunk magic");
+    const uint32_t version = get_u32(4);
+    const uint32_t total = get_u32(8);
+    require(version == 2 && total == SB_PARAMS, "unexpected chunk header");
+    const uint32_t legacy_count = SB_PLAY_FILTER;
+    legacy.insert(legacy.end(), src, src + 8);
+    put_u32(legacy_count);
+    size_t pos = 12;
+    for (uint32_t k = 0; k < legacy_count; ++k) {
+        const size_t entry_len = 1u + src[pos] + 8u;
+        legacy.insert(legacy.end(), src + pos, src + pos + entry_len);
+        pos += entry_len;
+    }
+    put_u32(0); // extraLen = 0
+
+    auto make_fresh = [&]() -> AEffect * {
+        AEffect *inst = entry(host);
+        require(inst != nullptr, "fresh plugin creation failed");
+        inst->dispatcher(inst, effSetSampleRate, 0, 0, nullptr, sample_rate);
+        inst->dispatcher(inst, effSetBlockSize, 0, frames, nullptr, 0);
+        inst->dispatcher(inst, effOpen, 0, 0, nullptr, 0);
+        return inst;
+    };
+
+    AEffect *ref_inst = make_fresh();
+    Session ref_s{*ref_inst};
+    ref_s.dispatch(effSetProgram, 0, 2);
+    ref_s.dispatch(effMainsChanged, 0, 1);
+    ref_s.note(48, 100, 0);
+    std::vector<float> ref_audio;
+    for (int b = 0; b < 16; ++b) {
+        ref_s.process();
+        ref_audio.insert(ref_audio.end(), ref_s.left.begin(), ref_s.left.end());
+    }
+
+    AEffect *leg_inst = make_fresh();
+    Session leg_s{*leg_inst};
+    const VstIntPtr loaded = leg_s.dispatch(effSetChunk, 0, VstIntPtr(legacy.size()), legacy.data());
+    require(loaded == 1, "legacy 80-param chunk failed to load");
+    for (int i = 0; i < SB_PARAMS; ++i) {
+        const float a = ref_inst->getParameter(ref_inst, i);
+        const float b = leg_inst->getParameter(leg_inst, i);
+        require(std::fabs(a - b) < 1e-5f, "legacy chunk param mismatch");
+    }
+    leg_s.dispatch(effMainsChanged, 0, 1);
+    leg_s.note(48, 100, 0);
+    std::vector<float> loaded_audio;
+    for (int b = 0; b < 16; ++b) {
+        leg_s.process();
+        loaded_audio.insert(loaded_audio.end(), leg_s.left.begin(), leg_s.left.end());
+    }
+    ref_s.dispatch(effClose);
+    leg_s.dispatch(effClose);
+    require(ref_audio == loaded_audio, "legacy chunk audio differed from current preset audio");
+    std::puts("PASS backward compatibility and neutral Play defaults");
+}
+
 void timing(Session& session, int voices, bool stress, bool model8580)
 {
     session.dispatch(effSetProgram, 0, 1);
@@ -157,6 +278,7 @@ int main(int argc, char **argv)
     session.dispatch(effSetBlockSize, 0, frames);
     session.dispatch(effOpen);
     presets(session);
+    backward_compat(entry, session);
     timing(session, 0, false, false);
     timing(session, 1, false, false);
     timing(session, 3, false, false);

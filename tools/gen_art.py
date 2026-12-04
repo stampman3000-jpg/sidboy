@@ -26,43 +26,78 @@ PLAY_MUTED = "#555448"
 class PlayControl:
     name: str
     title: str
-    filmstrip: str
-    center: tuple[int, int]
-    radius: int
-    frames: int
-    limits: tuple[str, str]
-    bounds: tuple[int, int, int, int]
-    value_bounds: tuple[int, int, int, int]
-    value_size: int
-    value_align: str = "horizontallyCentred"
+    row: int
+    col: int
+    face: str = "knob"        # "knob" | "radio"
+    overlay: str = "knob overlay"
+    signed: bool = False
+    filmstrip: str = "play-dial.png"
+    radius: int = 30
+    frames: int = 33
+    value_size: int = 27
+    value_align: str = "left"
+
+    @property
+    def qlink(self):
+        return 13 + self.col - 4 * self.row
+
+    @property
+    def bounds(self):
+        return (PLAY_COL_X[self.col], PLAY_ROW_Y[self.row], PLAY_CELL_W, PLAY_CELL_H)
+
+    @property
+    def center(self):
+        x, y, _, _ = self.bounds
+        return (x + 48, y + 60)
 
     @property
     def dial_size(self):
         return 2 * (self.radius + 4)
 
+    @property
+    def value_bounds(self):
+        x, y, _, _ = self.bounds
+        return (x + 96, y + 52, 168, 38)
 
-# Keep this in Q-Link order. Bounds include the dial and its readout.
+
+PLAY_ROWS = ("TONE", "ENV", "CHAR", "MOVE")
+PLAY_ROW_Y = (106, 232, 358, 484)
+PLAY_COL_X = (92, 384, 676, 968)
+PLAY_CELL_W = 276
+PLAY_CELL_H = 110
+PLAY_SEG_SIZE = (60, 38)
+PLAY_SEG_GAP = 4
+PLAY_FILTER_CHOICES = ("Patch", "LP", "BP", "HP")
+
+# Reading order (Row 0..3, Col 0..3). Screen Mode uses RowTopDown:
+# Row 0 = Q13..Q16, Row 1 = Q9..Q12, Row 2 = Q5..Q8, Row 3 = Q1..Q4.
 PLAY_CONTROLS = (
-    PlayControl("Cutoff", "CUTOFF", "play-dial.png",
-                center=(253, 368), radius=110, frames=33, limits=("0", "2047"),
-                bounds=(78, 176, 336, 406), value_bounds=(145, 488, 216, 65), value_size=49),
-    PlayControl("Resonance", "RESONANCE", "play-resonance.png",
-                center=(518, 371), radius=61, frames=16, limits=("0", "15"),
-                bounds=(418, 226, 222, 324), value_bounds=(453, 456, 130, 57), value_size=43),
-    PlayControl("Pulse Width 2", "PULSE WIDTH", "play-width.png",
-                center=(1114, 260), radius=55, frames=33, limits=("1", "4094"),
-                bounds=(695, 180, 534, 170), value_bounds=(825, 274, 190, 56), value_size=43,
-                value_align="left"),
-    PlayControl("Release 1", "RELEASE", "play-release.png",
-                center=(1114, 449), radius=55, frames=16, limits=("0", "15"),
-                bounds=(695, 369, 534, 170), value_bounds=(825, 463, 190, 56), value_size=43,
-                value_align="left"),
+    # Row 1: Tone (Q13-Q16)
+    PlayControl("Cutoff", "CUTOFF", 0, 0),
+    PlayControl("Resonance", "RESONANCE", 0, 1),
+    PlayControl("Filter Mode", "FILTER MODE", 0, 2, face="radio", overlay="knob overlay"),
+    PlayControl("PW Offset", "PULSE WIDTH", 0, 3, overlay="knob overlay bipolar", signed=True),
+    # Row 2: Envelope (Q9-Q12)
+    PlayControl("Env Attack", "ATTACK", 1, 0, overlay="knob overlay bipolar", signed=True),
+    PlayControl("Env Decay", "DECAY", 1, 1, overlay="knob overlay bipolar", signed=True),
+    PlayControl("Env Sustain", "SUSTAIN", 1, 2, overlay="knob overlay bipolar", signed=True),
+    PlayControl("Env Release", "RELEASE", 1, 3, overlay="knob overlay bipolar", signed=True),
+    # Row 3: Character (Q5-Q8)
+    PlayControl("Grit", "GRIT", 2, 0),
+    PlayControl("Detune", "DETUNE", 2, 1),
+    PlayControl("PWM Depth", "PWM DEPTH", 2, 2),
+    PlayControl("LFO Filter", "LFO -> FILT", 2, 3),
+    # Row 4: Movement (Q1-Q4)
+    PlayControl("Vibrato", "VIBRATO", 3, 0),
+    PlayControl("Division", "ARP RATE", 3, 1, overlay="menu overlay"),
+    PlayControl("Filter Env", "FILT ENV", 3, 2, overlay="knob overlay bipolar", signed=True),
+    PlayControl("Level", "VOLUME", 3, 3),
 )
 
 # The labels on the faceplate sit above these live values.
 PLAY_STATUS = (
-    ("SID", "CHIP", (896, 66, 132, 36)),
-    ("Voice Mode", "VOICING", (1070, 66, 146, 36)),
+    ("SID", "CHIP", (896, 52, 132, 34)),
+    ("Voice Mode", "VOICING", (1070, 52, 146, 34)),
 )
 
 
@@ -115,79 +150,61 @@ def enamel_face():
     return image
 
 
+def play_segment_boxes(control, count):
+    x, y, width, _ = control.bounds
+    seg_w, seg_h = PLAY_SEG_SIZE
+    total = count * seg_w + (count - 1) * PLAY_SEG_GAP
+    start_x = x + (width - total) // 2
+    top_y = y + 56
+    return [(start_x + i * (seg_w + PLAY_SEG_GAP), top_y, seg_w, seg_h) for i in range(count)]
+
+
+def play_mode_stem(choice):
+    return "play-mode-" + re.sub(r"[^a-z0-9]+", "-", choice.lower()).strip("-")
+
+
 def engrave_scale(draw, control):
-    ticks = 17 if control.name == "Pulse Width 2" else control.frames
-    major_spacing = 5 if ticks == 16 else (ticks - 1) // 4
-    for step in range(ticks):
-        angle = 135 + 270 * step / (ticks - 1)
-        major = step % major_spacing == 0
-        inner = control.radius + (4 if major else 7)
-        outer = control.radius + 13
+    for step in range(13):
+        angle = 135 + step * 22.5
+        major = step in (0, 6, 12)
+        inner = control.radius + (4 if major else 6)
+        outer = control.radius + 9
         draw.line((radial(control.center, inner, angle), radial(control.center, outer, angle)),
-                  fill="#383a35" if major else "#766d5c", width=2 if major else 1)
-
-    low, high = control.limits
-    for value, angle, anchor in ((low, 135, "rm"), (high, 45, "lm")):
-        x, y = radial(control.center, control.radius + 28, angle)
-        draw.text((x, y + 7), value, fill=PLAY_MUTED, font=font(18), anchor=anchor)
-
-
-def stamp_wave(draw, y, wave):
-    draw.rounded_rectangle((719, y - 42, 802, y + 32), 7,
-                           fill="#c5b89c", outline="#9b8d74")
-    draw.line((728, y + 30, 794, y + 30), fill="#eae0cb")
-    for i, path in enumerate(wave):
-        points = [(731 + x, y - 26 + dy) for x, dy in path]
-        draw.line([(x, dy + 1) for x, dy in points], fill="#eee1c2", width=3, joint="curve")
-        draw.line(points, fill=PLAY_ACCENT if i == 1 else "#534c3b", width=3, joint="curve")
+                  fill=PLAY_MUTED if major else RULE, width=2 if major else 1)
+    if control.signed:
+        for sign, angle, anchor in (("-", 135, "rm"), ("+", 45, "lm")):
+            sx, sy = radial(control.center, control.radius + 13, angle)
+            draw.text((sx, sy + 2), sign, fill=PLAY_MUTED, font=font(14), anchor=anchor)
 
 
 def play_plate(destination):
     image = enamel_face()
     draw = ImageDraw.Draw(image)
-    draw.text((56, 67), "SIDBOY", fill=PLAY_INK, font=font(61), anchor="lm", stroke_width=1)
-    draw.line((334, 53, 334, 86), fill="#a79a80", width=2)
-    draw.text((352, 72), "PLAY", fill=PLAY_ACCENT, font=font(22), anchor="lm", stroke_width=1)
+    draw.text((48, 57), "SIDBOY", fill=PLAY_INK, font=font(44), anchor="lm", stroke_width=1)
+    draw.line((248, 36, 248, 78), fill="#a79a80", width=2)
+    draw.text((266, 60), "PLAY", fill=PLAY_ACCENT, font=font(22), anchor="lm", stroke_width=1)
     for _, title, (x, y, _, _) in PLAY_STATUS:
-        draw.text((x, y - 14), title, fill=PLAY_MUTED, font=font(18), anchor="lm", stroke_width=1)
-    draw.line((54, 115, 1227, 115), fill="#6d7365", width=2)
-    draw.line((54, 118, 1227, 118), fill="#f2e8d4")
+        draw.text((x, y - 14), title, fill=PLAY_MUTED, font=font(15), anchor="lm")
+    draw.line((46, 95, 1234, 95), fill="#6d7365", width=2)
+    draw.line((46, 98, 1234, 98), fill="#f2e8d4")
 
-    draw.text((58, 151), "FILTER", fill=PLAY_ACCENT, font=font(20), anchor="lm", stroke_width=1)
-    draw.line((153, 151, 637, 151), fill="#a69c84")
-    draw.text((698, 151), "VOICE TRIMS", fill=PLAY_ACCENT, font=font(20), anchor="lm", stroke_width=1)
-    draw.line((850, 151, 1226, 151), fill="#a69c84")
-    draw.line((668, 150, 668, 568), fill="#a29780")
-    draw.line((670, 150, 670, 568), fill="#eee4ce")
-    draw.line((698, 364, 1226, 364), fill="#a29780", width=2)
-    draw.line((698, 366, 1226, 366), fill="#efdfc4")
-
-    cutoff, resonance, width, release = PLAY_CONTROLS
-    for control, title_y, q_y, q, title_size in (
-        (cutoff, 200, 566, "Q1", 32),
-        (resonance, 257, 529, "Q2", 28),
-    ):
-        x = control.center[0]
-        draw.text((x, title_y), control.title, fill=PLAY_INK, font=font(title_size),
-                  anchor="mm", stroke_width=1)
-        draw.text((x, q_y), q, fill=PLAY_ACCENT, font=font(19), anchor="mm", stroke_width=1)
-
-    pulse = (((0, 29), (8, 29), (8, 8), (22, 8)), ((22, 8), (39, 8)),
-             ((39, 8), (39, 29), (59, 29)))
-    envelope = (((0, 34), (9, 4), (23, 15), (38, 15)),
-                ((38, 15), (45, 20), (53, 30), (59, 34)))
-    for control, voice, wave, q in ((width, "VOICE 2", pulse, "Q3"),
-                                     (release, "VOICE 1", envelope, "Q4")):
-        y = control.center[1]
-        x = control.value_bounds[0]
-        stamp_wave(draw, y, wave)
-        draw.text((x, y - 41), voice, fill=PLAY_MUTED, font=font(18), anchor="lm", stroke_width=1)
-        draw.text((x, y - 4), control.title, fill=PLAY_INK, font=font(28),
-                  anchor="lm", stroke_width=1)
-        draw.text((760, y + 57), q, fill=PLAY_ACCENT, font=font(19), anchor="mm", stroke_width=1)
+    for row_index, label in enumerate(PLAY_ROWS):
+        ry = PLAY_ROW_Y[row_index]
+        draw.rounded_rectangle((34, ry, 82, ry + PLAY_CELL_H - 1), 6, fill="#d4c7ac", outline="#a89b80")
+        draw.line((40, ry + 2, 76, ry + 2), fill=HIGHLIGHT)
+        draw.text((58, ry + PLAY_CELL_H // 2), label, fill=PLAY_ACCENT, font=font(14), anchor="mm")
 
     for control in PLAY_CONTROLS:
-        engrave_scale(draw, control)
+        x, y, w, h = control.bounds
+        draw.rounded_rectangle((x, y, x + w - 1, y + h - 1), 6, fill="#ded3ba", outline="#b3a58a")
+        draw.line((x + 8, y + 2, x + w - 8, y + 2), fill="#f2e8d4")
+        draw.text((x + w - 10, y + 18), f"Q{control.qlink}", fill=PLAY_ACCENT, font=font(14), anchor="rm")
+        if control.face == "radio":
+            draw.text((x + 12, y + 24), control.title, fill=PLAY_INK, font=font(19), anchor="lm")
+        else:
+            draw.text((x + 96, y + 32), control.title, fill=PLAY_INK, font=font(19), anchor="lm")
+            engrave_scale(draw, control)
+
     image.save(destination)
 
 
@@ -410,11 +427,36 @@ def amount_strip(destination):
     strip.save(destination / "wb-amount.png")
 
 
+def play_mode_button(destination, on, choice):
+    width, height = PLAY_SEG_SIZE
+    image = Image.new("RGBA", PLAY_SEG_SIZE)
+    draw = ImageDraw.Draw(image)
+    shell = (0, 0, width - 1, height - 1)
+    draw.rounded_rectangle(shell, 5, fill="#514637", outline="#786c56")
+    top = 4 if on else 2
+    fill = "#7d402b" if on else "#575249"
+    draw.rounded_rectangle((3, top, width - 4, height - (3 if on else 6)),
+                           3, fill=fill, outline="#292b26" if on else "#8a7a5f")
+    if on:
+        draw.line((6, 5, width - 7, 5), fill="#dfb893", width=2)
+    else:
+        draw.line((6, 4, width - 7, 4), fill="#a7987e")
+    size = 16 if len(choice) > 2 else 18
+    draw.text((width // 2, height // 2), choice, fill="#fbf0db", font=font(size), anchor="mm")
+    image.save(destination / f"{play_mode_stem(choice)}-{'on' if on else 'off'}.png")
+
+
 def main(destination, radio_choices=()):
     destination.mkdir(parents=True, exist_ok=True)
     play_plate(destination / "play.png")
+    rendered_strips = set()
     for control in PLAY_CONTROLS:
-        dial_strip(control.radius, control.frames, destination / control.filmstrip)
+        if control.face != "radio" and control.filmstrip not in rendered_strips:
+            dial_strip(control.radius, control.frames, destination / control.filmstrip)
+            rendered_strips.add(control.filmstrip)
+    for on in (False, True):
+        for choice in PLAY_FILTER_CHOICES:
+            play_mode_button(destination, on, choice)
 
     for panel in EDITOR_PANELS.values():
         editor_plate(panel, destination / panel.image)

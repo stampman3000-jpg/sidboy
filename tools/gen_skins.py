@@ -12,7 +12,8 @@ from editor_layout import (
     amount_box, dial_box, readout, segment_boxes, toggle_box,
 )
 from gen_art import (
-    PLAY_ACCENT, PLAY_CONTROLS, PLAY_EDGE, PLAY_INK, PLAY_STATUS, main as render_art, segment_stem,
+    PLAY_ACCENT, PLAY_CONTROLS, PLAY_EDGE, PLAY_INK, PLAY_STATUS,
+    main as render_art, play_mode_stem, play_segment_boxes, segment_stem,
 )
 
 
@@ -41,46 +42,72 @@ def focus_data(ui):
                   ("outlineThickness", 3.0))
 
 
-def play_panel(ui, indices):
-    actions = ui.control_actions("knob overlay")
+def play_panel(ui, params):
+    indices = {name: param["index"] for name, param in params.items()}
     focused = focus_data(ui)
-    children = [live_value(ui, name, box, 29, "left", remap=(("Data", f"Parameter {indices[name]}"),))
+    children = [live_value(ui, name, box, 26, "left", remap=(("Data", f"Parameter {indices[name]}"),))
                 for name, _, box in PLAY_STATUS]
     definitions = []
     quick = []
+    screen_qlinks = {f"Q-Link {i}": -1 for i in range(1, 17)}
+    row_boxes = {row: [] for row in range(4)}
+
     for position, control in enumerate(PLAY_CONTROLS, 1):
-        index = indices[control.name]
+        param = params[control.name]
+        index = param["index"]
         quick.append(index)
+        screen_qlinks[f"Q-Link {control.qlink}"] = index
+        row_boxes[control.row].append(control.bounds)
         key = f"sidboyPlayQ{position}"
 
         x, y, width, height = control.bounds
-        cx, cy = control.center
-        side = control.dial_size
-        dial = (cx - x - side // 2, cy - y - side // 2, side, side)
-        label_x, label_y, label_w, label_h = control.value_bounds
-        label = (label_x - x, label_y - y, label_w, label_h)
         components = [
             ui.entry("focus", "Focus", focused, rect((0, 0, width, height)),
                      "No", "Show", "WhenFocussed"),
-            ui.entry("dial", "Knob", ui.knob_filmstrip_data(control.filmstrip, control.frames, "Vertical"),
-                     rect(dial), "No", "Show", "Always"),
-            live_value(ui, "value", label, control.value_size, control.value_align),
         ]
+        if control.face == "radio":
+            choices = param["choices"]
+            for i, (seg, choice) in enumerate(zip(play_segment_boxes(control, len(choices)), choices, strict=True)):
+                stem = play_mode_stem(choice)
+                data = ui.button_data(f"{stem}-on.png", f"{stem}-off.png", i, len(choices))
+                rel = (seg[0] - x, seg[1] - y, seg[2], seg[3])
+                components.append(ui.entry(f"mode {i}", "Button", data, rect(rel), "No", "Show", "Always"))
+            actions = ui.control_actions(control.overlay, double_click=False)
+        else:
+            cx, cy = control.center
+            side = control.dial_size
+            dial = (cx - x - side // 2, cy - y - side // 2, side, side)
+            label_x, label_y, label_w, label_h = control.value_bounds
+            label = (label_x - x, label_y - y, label_w, label_h)
+            components.extend((
+                ui.entry("dial", "Knob", ui.knob_filmstrip_data(control.filmstrip, control.frames, "Vertical"),
+                         rect(dial), "No", "Show", "Always"),
+                live_value(ui, "value", label, control.value_size, control.value_align),
+            ))
+            actions = ui.control_actions(control.overlay)
+
         definition = ui.component_definition(actions, components, "00000000")
         definitions.append(ui.obj(("key", key), ("value", definition)))
         children.append(ui.entry(control.name, key, ui.slider_data(), rect(control.bounds),
                                  "Yes", "Hide", "Always", remap=(("Data", f"Parameter {index}"),)))
 
-    x, y, widths, heights = zip(*(control.bounds for control in PLAY_CONTROLS), strict=True)
-    left, top = min(x), min(y)
-    right = max(a + b for a, b in zip(x, widths, strict=True))
-    bottom = max(a + b for a, b in zip(y, heights, strict=True))
-    qlink = rect((left - 10, top - 10, right - left + 20, bottom - top + 20))
+    qlinks_rects = []
+    gap = 6
+    for row in range(4):
+        boxes = row_boxes[row]
+        if not boxes:
+            continue
+        left = min(b[0] for b in boxes)
+        top = min(b[1] for b in boxes)
+        right = max(b[0] + b[2] for b in boxes)
+        bottom = max(b[1] + b[3] for b in boxes)
+        qlinks_rects.append(rect((left - gap, top - gap, right - left + 2 * gap, bottom - top + 2 * gap)))
+
     play = ui.obj(("version", 1), ("tabName", "PLAY"), ("fnKeyIndex", 0), ("fnKeySubIndex", 0),
                   ("componentDefinition", ui.component_definition([], children, f"ff{PLAY_EDGE[1:]}",
                                                                   bg_image="play.png")),
-                  ("qlinkBoundsData", [qlink]))
-    return definitions, play, quick
+                  ("qlinkBoundsData", qlinks_rects))
+    return definitions, play, quick, screen_qlinks
 
 
 def editor_components(ui, slot, template, widget, choices):
@@ -176,7 +203,7 @@ def finish(ui, directory, params):
 
     placements = {
         "VOICE 1": (1, 0), "VOICE 2": (1, 1), "VOICE 3": (1, 2), "PATTERN": (2, 0),
-        "EDIT": (3, 0), "MOD": (4, 0), "MATRIX": (5, 0),
+        "EDIT": (3, 0), "MOD": (3, 1), "MATRIX": (3, 2),
     }
     bound = []
     for tab, mapping in zip(tabs, maps, strict=True):
@@ -188,8 +215,16 @@ def finish(ui, directory, params):
         bound.append(((key, sub), tab, mapping))
     bound.sort(key=lambda row: row[0])
 
-    indices = {name: param["index"] for name, param in params.items()}
-    definitions, play, quick = play_panel(ui, indices)
+    definitions, play, quick, screen_qlinks = play_panel(ui, params)
+    replacements = child(page, "replacementStrings")
+    existing_reps = {child(entry, "key") for entry in replacements}
+    for control in PLAY_CONTROLS:
+        param = params[control.name]
+        if param.get("kind") in ("choice", "bool") and param.get("choices"):
+            handle = f"Parameter {param['index']}"
+            if handle not in existing_reps:
+                replacements.append(ui.obj(("key", handle), ("value", list(param["choices"]))))
+                existing_reps.add(handle)
     overlays = {"knob overlay", "knob overlay bipolar", "menu overlay"}
     local_defs[:] = [entry for entry in local_defs if child(entry, "key") in overlays]
     local_defs.extend(editor_defs.values())
@@ -197,11 +232,10 @@ def finish(ui, directory, params):
     tabs[:] = [play] + [tab for _, tab, _ in bound]
     maps[:] = [{
         "Tab": 1, "SubTab": 1, "Bank Direction": "RowTopDown",
-        "Q-Links": {f"Q-Link {i}": quick[i - 1] if i <= len(quick) else -1 for i in range(1, 17)},
+        "Q-Links": screen_qlinks,
     }] + [mapping for _, _, mapping in bound]
     track = qlinks["Program Mode Q-Links"]
-    # Keep the Play controls in the first Program Mode bank. Preserve the other
-    # assignments in order and remove the four moved parameters from those slots.
+    # Keep the Play controls in Program Mode banks 1-4 in row order.
     other = [track[f"Q-Link {i}"] for i in range(1, 17) if track[f"Q-Link {i}"] not in quick]
     assignments = (quick + other)[:16]
     assignments += [-1] * (16 - len(assignments))
