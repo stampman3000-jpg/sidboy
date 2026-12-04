@@ -40,7 +40,7 @@ EDITOR_BANKS = {
         ("Shape 2", "Rate 2", "Tempo 2"),
         ("Attack", "Decay", "Sustain", "Release"),
     ),
-    "MATRIX": tuple((f"Source {route}", f"Target {route}", f"Depth {route}") for route in range(1, 5)),
+    "MATRIX": tuple((f"Source {route}", f"Depth {route}", f"Target {route}") for route in range(1, 5)),
     "PATTERN": (
         ("Pattern", "Division", "Octaves", "Gate"),
         ("Step Hz", "Step 2", "Step 3"),
