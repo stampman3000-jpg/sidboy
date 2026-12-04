@@ -207,6 +207,7 @@ MATRIX = Panel("MATRIX", "matrix.png", (
 ), tuple(slot for route in range(1, 5) for slot in matrix_lane(route, 145 + (route - 1) * 107)))
 
 
+# Mode spans both rows, so highlight the focused control individually.
 PATTERN = Panel("PATTERN", "arp.png", (
     Section("TEMPO-SYNCED", 349, 121, 1231),
     Section("CHIP CHORD  /  INDEPENDENT CLOCK", 349, 349, 1231),
@@ -218,7 +219,7 @@ PATTERN = Panel("PATTERN", "arp.png", (
     Slot("Step Hz", "STEP RATE (Hz)", Box(349, 372, 282, 180), "stack"),
     Slot("Step 2", "STEP 2 OFFSET", Box(649, 372, 282, 180), "stack", signed=True),
     Slot("Step 3", "STEP 3 OFFSET", Box(949, 372, 282, 180), "stack", signed=True),
-))
+), bank_outline=False)
 
 
 EDITOR_PANELS = {

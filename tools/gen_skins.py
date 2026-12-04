@@ -212,10 +212,22 @@ def finish(ui, directory, params):
     }
     bound = []
     for tab, mapping in zip(tabs, maps, strict=True):
-        key, sub = placements[child(tab, "tabName")]
+        name = child(tab, "tabName")
+        key, sub = placements[name]
         set_value(tab, "fnKeyIndex", key)
         set_value(tab, "fnKeySubIndex", sub)
         mapping.update(Tab=key+1, SubTab=sub+1)
+        if name == "PATTERN":
+            pattern_rows = (
+                ("Pattern", "Division", "Octaves", "Gate"),
+                ("Step Hz", "Step 2", "Step 3"),
+            )
+            pattern_qlinks = {f"Q-Link {i}": -1 for i in range(1, 17)}
+            for row, names in enumerate(pattern_rows):
+                for col, parameter in enumerate(names):
+                    pattern_qlinks[f"Q-Link {ui.slot_qlink(row, col)}"] = params[parameter]["index"]
+            mapping["Bank Direction"] = "RowTopDown"
+            mapping["Q-Links"] = pattern_qlinks
         editor_panel(ui, tab, mapping, templates, params, editor_defs)
         bound.append(((key, sub), tab, mapping))
     bound.sort(key=lambda row: row[0])
