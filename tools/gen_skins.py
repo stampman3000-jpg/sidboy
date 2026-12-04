@@ -12,7 +12,7 @@ from editor_layout import (
     amount_box, dial_box, readout, segment_boxes, toggle_box,
 )
 from gen_art import (
-    PLAY_ACCENT, PLAY_CONTROLS, PLAY_EDGE, PLAY_INK, PLAY_STATUS,
+    PLAY_ACCENT, PLAY_CONTROLS, PLAY_EDGE, PLAY_STATUS, PLAY_VALUE_INK,
     main as render_art, play_mode_stem, play_segment_boxes, segment_stem,
 )
 
@@ -31,7 +31,12 @@ def rect(box):
 
 
 def live_value(ui, name, box, size, align, remap=()):
-    data = ui.label_data("Value", f"ff{PLAY_INK[1:]}", size, f"{align} verticallyCentred")
+    x, y, w, h = box
+    if align == "left":
+        box = (x + 6, y, max(12, w - 10), h)
+    elif align == "right":
+        box = (x + 4, y, max(12, w - 10), h)
+    data = ui.label_data("Value", f"ff{PLAY_VALUE_INK[1:]}", size, f"{align} verticallyCentred")
     set_value(child(child(data, "textStyle"), "font"), "style", "SemiBold")
     return ui.entry(name, "Label", data, rect(box), "No", "Hide", "Always", remap=remap)
 
