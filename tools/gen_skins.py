@@ -17,6 +17,37 @@ from gen_art import (
 )
 
 
+VOICE_BANKS = (
+    ("Triangle", "Saw", "Pulse", "Noise"),
+    ("Attack", "Decay", "Sustain", "Release"),
+    ("Pulse Width", "Transpose", "Fine"),
+    ("Ring", "Sync"),
+)
+
+EDITOR_BANKS = {
+    "EDIT": (
+        ("Level", "Voice Mode", "SID", "Control Hz"),
+        ("Cutoff", "Resonance"),
+        ("Low Pass", "Band Pass", "High Pass"),
+        ("Voice 1", "Voice 2", "Voice 3"),
+    ),
+    **{
+        f"VOICE {voice}": tuple(tuple(f"{name} {voice}" for name in bank) for bank in VOICE_BANKS)
+        for voice in (1, 2, 3)
+    },
+    "MOD": (
+        ("Shape 1", "Rate 1", "Tempo 1"),
+        ("Shape 2", "Rate 2", "Tempo 2"),
+        ("Attack", "Decay", "Sustain", "Release"),
+    ),
+    "MATRIX": tuple((f"Source {route}", f"Target {route}", f"Depth {route}") for route in range(1, 5)),
+    "PATTERN": (
+        ("Pattern", "Division", "Octaves", "Gate"),
+        ("Step Hz", "Step 2", "Step 3"),
+    ),
+}
+
+
 def child(obj, key):
     return next(value for name, value in obj if name == key)
 
@@ -152,21 +183,18 @@ def editor_components(ui, slot, template, widget, choices):
     return ui.component_definition(child(template, "actions"), children, "00000000")
 
 
-def editor_bank_bounds(ui, mapping, boxes):
-    # The four bounds follow the original hardware banks, independent of screen position.
+def editor_bank_bounds(banks, slots):
+    gap = 8
     result = []
-    for column in range(4):
-        indices = [mapping["Q-Links"][f"Q-Link {ui.slot_qlink(row, column)}"] for row in range(4)]
-        members = [boxes[index] for index in indices if index >= 0]
-        if members:
-            gap = 8
-            left, top = min(box.x for box in members), min(box.y for box in members)
-            right, bottom = max(box.right for box in members), max(box.bottom for box in members)
-            result.append(rect((left - gap, top - gap, right - left + 2 * gap, bottom - top + 2 * gap)))
+    for bank in banks:
+        boxes = [slots[name].box for name in bank]
+        left, top = min(box.x for box in boxes), min(box.y for box in boxes)
+        right, bottom = max(box.right for box in boxes), max(box.bottom for box in boxes)
+        result.append(rect((left - gap, top - gap, right - left + 2 * gap, bottom - top + 2 * gap)))
     return result
 
 
-def editor_panel(ui, tab, mapping, templates, params, definitions):
+def editor_panel(ui, tab, banks, templates, params, definitions):
     panel = EDITOR_PANELS[child(tab, "tabName")]
     slots = {slot.name: slot for slot in panel.slots}
     entries = child(child(tab, "componentDefinition"), "componentsData")
@@ -174,7 +202,6 @@ def editor_panel(ui, tab, mapping, templates, params, definitions):
     if set(slots) != {child(child(entry, "componentData"), "name") for entry in controls}:
         raise ValueError(f"{panel.title} artwork and ui.json have different controls")
 
-    boxes = {}
     for entry in controls:
         data = child(entry, "componentData")
         name, widget = child(data, "name"), child(data, "type")
@@ -186,11 +213,10 @@ def editor_panel(ui, tab, mapping, templates, params, definitions):
             definitions[styles] = ui.obj(("key", key), ("value", definition))
         set_value(data, "type", child(definitions[styles], "key"))
         set_value(child(entry, "bounds"), "bounds", rect(slot.box))
-        boxes[param["index"]] = slot.box
 
     editor = ui.component_definition([], controls, f"ff{PLAY_EDGE[1:]}", bg_image=panel.image)
     set_value(tab, "componentDefinition", editor)
-    limits = editor_bank_bounds(ui, mapping, boxes) if panel.bank_outline else []
+    limits = editor_bank_bounds(banks, slots) if panel.bank_outline else []
     set_value(tab, "qlinkBoundsData", limits)
 
 
@@ -211,24 +237,21 @@ def finish(ui, directory, params):
         "EDIT": (3, 0), "MOD": (3, 1), "MATRIX": (3, 2),
     }
     bound = []
-    for tab, mapping in zip(tabs, maps, strict=True):
+    for tab in tabs:
         name = child(tab, "tabName")
         key, sub = placements[name]
+        banks = EDITOR_BANKS[name]
         set_value(tab, "fnKeyIndex", key)
         set_value(tab, "fnKeySubIndex", sub)
-        mapping.update(Tab=key+1, SubTab=sub+1)
-        if name == "PATTERN":
-            pattern_rows = (
-                ("Pattern", "Division", "Octaves", "Gate"),
-                ("Step Hz", "Step 2", "Step 3"),
-            )
-            pattern_qlinks = {f"Q-Link {i}": -1 for i in range(1, 17)}
-            for row, names in enumerate(pattern_rows):
-                for col, parameter in enumerate(names):
-                    pattern_qlinks[f"Q-Link {ui.slot_qlink(row, col)}"] = params[parameter]["index"]
-            mapping["Bank Direction"] = "RowTopDown"
-            mapping["Q-Links"] = pattern_qlinks
-        editor_panel(ui, tab, mapping, templates, params, editor_defs)
+        tab_qlinks = {f"Q-Link {i}": -1 for i in range(1, 17)}
+        for row, bank in enumerate(banks):
+            for col, parameter in enumerate(bank):
+                tab_qlinks[f"Q-Link {ui.slot_qlink(row, col)}"] = params[parameter]["index"]
+        mapping = {
+            "Tab": key + 1, "SubTab": sub + 1, "Bank Direction": "RowTopDown",
+            "Q-Links": tab_qlinks,
+        }
+        editor_panel(ui, tab, banks, templates, params, editor_defs)
         bound.append(((key, sub), tab, mapping))
     bound.sort(key=lambda row: row[0])
 

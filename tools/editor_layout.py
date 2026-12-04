@@ -125,7 +125,7 @@ def readout(slot):
 
 
 def row(y, h, fields, face="dial"):
-    """A row following the four existing hardware banks."""
+    """A row aligned to the four workbench columns."""
     return tuple(Slot(name, label, Box(x, y, COL_WIDTH, h), face)
                  for x, (name, label) in zip(COLUMNS[:len(fields)], fields, strict=True))
 
@@ -180,8 +180,6 @@ def lfo(number, x):
     )
 
 
-# The two oscillator sections and the envelope span interleaved hardware banks.
-# Use the individual focus ring where a bank rectangle would cut other controls.
 MOD = Panel("MODULATION", "mod.png", (
     Section("LFO 1", 49, 121, 621),
     Section("LFO 2", 659, 121, 1231),
@@ -189,7 +187,7 @@ MOD = Panel("MODULATION", "mod.png", (
 ), (*lfo(1, 49), *lfo(2, 659),
     *row(423, 155, (("Attack", "ATTACK (ms)"), ("Decay", "DECAY (ms)"),
                     ("Sustain", "SUSTAIN"), ("Release", "RELEASE (ms)")), "stack"),
-    ), bank_outline=False)
+))
 
 
 def matrix_lane(route, y):
