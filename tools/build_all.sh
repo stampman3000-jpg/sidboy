@@ -48,6 +48,9 @@ mkdir -p "$STAGE/licenses"
 cp "$MPC_SDK/LICENSE" "$STAGE/licenses/Akai-MIT.txt"
 cp vendor/resid/COPYING "$STAGE/licenses/reSID-GPL.txt"
 cp vendor/residfp/COPYING "$STAGE/licenses/reSIDfp-GPL.txt"
+# <version> follows plugin.json (now 1.0.0 -> 1.0.0.0).
+# <uiversion> must stay 0.1.0.0: that is the MPC scripted UI schema, and a higher
+# value makes the plugin refuse to load.
 python3 - "$STAGE" <<'PY'
 import json
 import sys
@@ -59,7 +62,7 @@ version = json.loads((folder / "plugin.json").read_text())["version"]
     '<?xml version="1.0" encoding="utf-8"?>\n'
     '<plugincontent version="1.0">\n'
     f'    <version>{version}.0</version>\n'
-    '    <uiversion>1.0.0.0</uiversion>\n'
+    '    <uiversion>0.1.0.0</uiversion>\n'
     '</plugincontent>\n'
 )
 PY
