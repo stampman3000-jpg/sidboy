@@ -59,7 +59,7 @@ version = json.loads((folder / "plugin.json").read_text())["version"]
     '<?xml version="1.0" encoding="utf-8"?>\n'
     '<plugincontent version="1.0">\n'
     f'    <version>{version}.0</version>\n'
-    '    <uiversion>0.1.0.0</uiversion>\n'
+    '    <uiversion>1.0.0.0</uiversion>\n'
     '</plugincontent>\n'
 )
 PY

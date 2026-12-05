@@ -1,4 +1,4 @@
-# Sidboy
+# Sidboy 1.0.0
 
 Sidboy is an original GPL-3.0 MPC VST2 instrument built around one reSID chip.
 UID `Sb01`. The 6581 and 8580 share three oscillators, a hardware-style ADSR
@@ -19,6 +19,13 @@ For manual registration, back up `MPC.settings` first. On Gen 1, use
 copied folder. On Gen 2, use `pluginList-arm-64bit` and point it at
 `VST/sidboy-arm64.so`. The ARM64 build requires MPC OS 3.x. Restart the MPC
 after a manual edit so it reads the new entry.
+
+## Tested
+
+- Sidboy 1.0.0 was tested on a Gen 1 MPC One (armv7) running MPC OS 3.10.1.12. See `tested.json`.
+- Gen 2 (aarch64) is built and packaged but has **not** been run on hardware. Reports are welcome.
+- Needs MPC OS 3.x. There is no OS 2.x build. The AArch64 binary needs glibc 2.36 or newer.
+
 
 ## Play and edit
 
