@@ -103,4 +103,15 @@ argument is the sounding voice count. An optional third argument of `8580`
 selects that model. `make test-plugin` renders all presets and times the
 complete VST in the current build environment.
 
-See [NOTICE.md](NOTICE.md) for licenses and source provenance.
+## Licence
+
+Sidboy is free software under GPL-3.0-only. See [LICENSE](LICENSE). The bundled
+reSID and reSIDfp libraries are GPL-2.0-or-later, which is compatible. Their
+copyright notices stay in `vendor/`, and each release zip carries the licence
+texts in its `licenses/` folder. See [NOTICE.md](NOTICE.md) for licences and
+source provenance.
+
+Releases are built from the source in this repository with the flags above, so
+anything you download can be rebuilt from it.
+
+☕ If this saves you time, you can [buy me a coffee](https://paypal.me/johnnybarter1).
