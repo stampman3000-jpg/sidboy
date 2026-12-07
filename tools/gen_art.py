@@ -737,6 +737,27 @@ def amount_strip(destination):
     strip.save(destination / "wb-amount.png", optimize=True)
 
 
+def make_sounds_tile():
+    """Draw the cream workbench and the three oscillators for Sounds."""
+    w, h, scale = 270, 110, 2
+    img = Image.new("RGB", (w * scale, h * scale), "#e1d5b9")
+    dr = ImageDraw.Draw(img)
+    dr.rectangle([0, 0, w * scale - 1, h * scale - 1], outline="#8b7362", width=scale)
+    dr.line([(23 * scale, 23 * scale), (85 * scale, 23 * scale)], fill=PLAY_ACCENT, width=2 * scale)
+    dr.text((20 * scale, 52 * scale), "Sidboy", fill=PLAY_INK, font=font(40 * scale), anchor="lm")
+    dr.text((22 * scale, 82 * scale), "3-VOICE SYNTH", fill=PLAY_MUTED, font=font(12 * scale), anchor="lm")
+    dr.rounded_rectangle([171 * scale, 22 * scale, 251 * scale, 88 * scale], radius=6 * scale,
+                         fill="#242725", outline="#8b7362", width=scale)
+    for row, shape in enumerate((
+        [(0, 1), (14, 0), (28, 1), (42, 0), (56, 1)],
+        [(0, 1), (25, 0), (25, 1), (51, 0), (51, 1), (56, 0.8)],
+        [(0, 1), (9, 1), (9, 0), (21, 0), (21, 1), (37, 1), (37, 0), (49, 0), (49, 1), (56, 1)],
+    )):
+        points = [((182 + x) * scale, round((34 + row * 17 + y * 8) * scale)) for x, y in shape]
+        dr.line(points, fill=PLAY_VALUE_INK, width=2 * scale, joint="curve")
+    return img.resize((w, h), Image.Resampling.LANCZOS)
+
+
 def main(destination, radio_choices=()):
     destination.mkdir(parents=True, exist_ok=True)
     play_plate(destination / "play.png")

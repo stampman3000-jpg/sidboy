@@ -13,7 +13,7 @@ from editor_layout import (
 )
 from gen_art import (
     PLAY_ACCENT, PLAY_CONTROLS, PLAY_EDGE, PLAY_STATUS, PLAY_VALUE_INK,
-    main as render_art, play_mode_stem, play_segment_boxes, segment_stem,
+    main as render_art, make_sounds_tile, play_mode_stem, play_segment_boxes, segment_stem,
 )
 
 
@@ -313,6 +313,9 @@ def main():
             copyfile(image, args.output / image.name)
         for name in ("Q-Links.json", "TUI.json"):
             copyfile(sdk_output / name, args.output / name)
+    browser_images = args.output / "browser_images"
+    browser_images.mkdir(parents=True, exist_ok=True)
+    make_sounds_tile().save(browser_images / "soundsmode.png", optimize=True)
     print("Generated all eight Sidboy workbench pages")
 
 
