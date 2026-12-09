@@ -8,3 +8,4 @@ __pycache__/
 *.o
 *.zip
 *.wav
+.DS_Store
