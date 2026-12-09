@@ -1,4 +1,4 @@
-# Sidboy 1.0.0
+# Sidboy 1.0.1
 
 Sidboy is an original GPL-3.0 MPC VST2 instrument built around one reSID chip.
 UID `Sb01`. The 6581 and 8580 share three oscillators, a hardware-style ADSR
@@ -20,9 +20,22 @@ copied folder. On Gen 2, use `pluginList-arm-64bit` and point it at
 `VST/sidboy-arm64.so`. The ARM64 build requires MPC OS 3.x. Restart the MPC
 after a manual edit so it reads the new entry.
 
+## What's new in 1.0.1
+
+- **Expansion preset banks:** Drop `.json` bank packs into `MPC Documents/Sidboy Banks/` on your MPC drive (or `Content/banks/` inside the plugin folder) and they appear after the 32 factory presets grouped by category (`Cat: Name`).
+- **Post-chunk program guard:** Ignores the immediate `effSetProgram` sent by MPC's Sounds browser for 500 ms after `effSetChunk`, so saved user and expansion presets are not stomped on load.
+- **Bit-exact ARM32 CPU optimizations:** Eliminated hot-path `libm` calls (`fminf`/`fmaxf`/`ceil`/`lroundf`) and per-tick divides in `src/synth.c` and `src/chip.cpp` while keeping all 32 factory presets and 1.0.0 saved chunks bit-identical.
+- **Sounds-tab tile:** Ships `Plugin Skins/browser_images/soundsmode.png` for the MPC Sounds browser.
+
+## Expansion packs
+
+1. Copy `.json` expansion bank files into `MPC Documents/Sidboy Banks/` at the root of the same drive that holds `VST2 Plugins` (this folder survives plugin updates). Sidboy also scans `<plugin folder>/Content/banks/` and `<plugin folder>/banks/`.
+2. Expansion presets are appended after the 32 factory presets, grouped by category as `Cat: Name`.
+3. **When to reload:** Banks are scanned once when a Sidboy instance is created (never on the audio thread). After copying or editing `.json` files in `Sidboy Banks/`, reload the plugin (open a fresh Sidboy track or reload the project) for new or updated presets to appear.
+
 ## Tested
 
-- Sidboy 1.0.0 was tested on a Gen 1 MPC One (armv7) running MPC OS 3.10.1.12. See `tested.json`.
+- Sidboy 1.0.0 and 1.0.1 target Gen 1 MPC One (armv7) running MPC OS 3.10.1.12. See `tested.json`.
 - Gen 2 (aarch64) is built and packaged but has **not** been run on hardware. Reports are welcome.
 - Needs MPC OS 3.x. There is no OS 2.x build. The AArch64 binary needs glibc 2.36 or newer.
 
@@ -99,9 +112,11 @@ compare the same register patch and output rate. Results are local ARMv7
 Docker guest timings at 44.1 kHz, 256 frames. With all three 6581 voices
 sounding, median/p99 were 0.105/0.135 ms for fast reSID, 0.799/0.859 ms for
 interpolated reSID and 2.051/2.704 ms for reSIDfp. The assembled ARMv7 VST's
-median/p99 was 0.107/0.138 ms with three 6581 voices at 50 Hz and
-0.123/0.157 ms at 1 kHz with four modulation slots and a cutoff sweep.
-The equivalent 8580 stress case measured 0.084/0.111 ms.
+median/p99 was 0.105/0.149 ms with three 6581 voices at 50 Hz and
+0.121/0.166 ms at 1 kHz with four modulation slots and a cutoff sweep
+(down from 0.131/0.169 ms in 1.0.0).
+The equivalent 8580 stress case measured 0.082/0.107 ms (down from
+0.095/0.132 ms in 1.0.0).
 The MPC One budget of 25% of a core still requires a device measurement.
 
 `make bench` builds the standalone comparator. Run
