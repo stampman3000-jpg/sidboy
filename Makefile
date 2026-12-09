@@ -2,7 +2,7 @@ BUILD ?= build/native
 MPC_SDK ?=
 CFLAGS += -std=c11 -O3 -fPIC -fvisibility=hidden -MMD -MP $(TARGET_FLAGS)
 CXXFLAGS += -std=c++20 -O3 -fPIC -fvisibility=hidden -MMD -MP -DNDEBUG $(TARGET_FLAGS)
-CPPFLAGS += -Isrc
+CPPFLAGS += -Isrc -D_FILE_OFFSET_BITS=64
 LDLIBS += -pthread
 
 RDIR := vendor/resid
@@ -56,13 +56,17 @@ $(LIB): $(SYNTH) $(CHIP) $(PLUGIN)
 -include $(SYNTH:.o=.d) $(PLUGIN:.o=.d)
 
 .PHONY: test
-test: $(BUILD)/test_registers
+test: $(BUILD)/test_registers $(BUILD)/test_banks
 	$(BUILD)/test_registers
+	$(BUILD)/test_banks
 
 $(BUILD)/test_registers: $(SYNTH) $(BUILD)/tests/test_registers.c.o
 	$(CC) $(TARGET_FLAGS) $^ -lm -o $@
 
--include $(BUILD)/tests/test_registers.c.d
+$(BUILD)/test_banks: $(BUILD)/tests/test_banks.cpp.o
+	$(CXX) $(TARGET_FLAGS) $^ $(LDLIBS) -o $@
+
+-include $(BUILD)/tests/test_registers.c.d $(BUILD)/tests/test_banks.cpp.d
 
 $(BUILD)/tests/test_plugin.cpp.o: CPPFLAGS += -I$(MPC_SDK)/framework
 $(BUILD)/test_plugin: $(BUILD)/tests/test_plugin.cpp.o

@@ -11,6 +11,7 @@
 #include <cstring>
 #include <dlfcn.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -138,7 +139,8 @@ void backward_compat(AEffect *(*entry)(audioMasterCallback), Session& session)
         session.dispatch(effGetParamDisplay, idx, 0, buf);
         return std::string(buf);
     };
-    for (int prog = 0; prog < session.plugin.numPrograms; ++prog) {
+    const int factory_count = std::min<int>(session.plugin.numPrograms, 32);
+    for (int prog = 0; prog < factory_count; ++prog) {
         session.dispatch(effSetProgram, 0, prog);
         require(param_display(SB_PLAY_FILTER) == "Patch", "factory preset Filter Mode is not Patch");
         for (int i = SB_PLAY_FILTER; i < SB_PARAMS; ++i) {
@@ -222,6 +224,52 @@ void backward_compat(AEffect *(*entry)(audioMasterCallback), Session& session)
     std::puts("PASS backward compatibility and neutral Play defaults");
 }
 
+void post_chunk_guard(AEffect *(*entry)(audioMasterCallback))
+{
+    auto make_fresh = [&]() -> AEffect * {
+        AEffect *inst = entry(host);
+        require(inst != nullptr, "fresh plugin creation failed for chunk guard test");
+        inst->dispatcher(inst, effSetSampleRate, 0, 0, nullptr, sample_rate);
+        inst->dispatcher(inst, effSetBlockSize, 0, frames, nullptr, 0);
+        inst->dispatcher(inst, effOpen, 0, 0, nullptr, 0);
+        return inst;
+    };
+
+    AEffect *src_inst = make_fresh();
+    Session src_s{*src_inst};
+    src_s.dispatch(effSetProgram, 0, 2); // Tar Bass
+    src_s.param(SB_CUTOFF, 0.25f);
+    const float saved_cutoff = src_inst->getParameter(src_inst, SB_CUTOFF);
+
+    void *chunk_ptr = nullptr;
+    const VstIntPtr chunk_size = src_s.dispatch(effGetChunk, 0, 0, &chunk_ptr);
+    require(chunk_ptr != nullptr && chunk_size > 16, "effGetChunk failed in chunk guard test");
+    std::vector<uint8_t> chunk(static_cast<const uint8_t *>(chunk_ptr),
+                               static_cast<const uint8_t *>(chunk_ptr) + chunk_size);
+    src_s.dispatch(effClose);
+
+    AEffect *dst_inst = make_fresh();
+    Session dst_s{*dst_inst};
+    require(dst_s.dispatch(effSetChunk, 0, VstIntPtr(chunk.size()), chunk.data()) == 1,
+            "effSetChunk failed in chunk guard test");
+
+    // Immediate effSetProgram within 500 ms must be ignored so Sounds browser doesn't stomp state.
+    dst_s.dispatch(effSetProgram, 0, 0);
+    const float after_immediate = dst_inst->getParameter(dst_inst, SB_CUTOFF);
+    require(std::fabs(after_immediate - saved_cutoff) < 1e-5f,
+            "immediate effSetProgram stomped effSetChunk state");
+
+    // After 500 ms, effSetProgram must work normally again.
+    std::this_thread::sleep_for(std::chrono::milliseconds(550));
+    dst_s.dispatch(effSetProgram, 0, 0);
+    const float after_wait = dst_inst->getParameter(dst_inst, SB_CUTOFF);
+    require(std::fabs(after_wait - saved_cutoff) > 0.05f,
+            "effSetProgram remained blocked after 500 ms guard window");
+
+    dst_s.dispatch(effClose);
+    std::puts("PASS 500 ms post-effSetChunk effSetProgram guard");
+}
+
 void timing(Session& session, int voices, bool stress, bool model8580)
 {
     session.dispatch(effSetProgram, 0, 1);
@@ -272,13 +320,14 @@ int main(int argc, char **argv)
     require(entry != nullptr, "missing VST plugin entry");
     AEffect *plugin = entry(host);
     require(plugin && plugin->uniqueID == 0x53623031 && plugin->numParams == SB_PARAMS &&
-            plugin->numPrograms == 32 && plugin->numOutputs == 2, "unexpected Sidboy ABI");
+            plugin->numPrograms >= 32 && plugin->numOutputs == 2, "unexpected Sidboy ABI");
     Session session{*plugin};
     session.dispatch(effSetSampleRate, 0, 0, nullptr, sample_rate);
     session.dispatch(effSetBlockSize, 0, frames);
     session.dispatch(effOpen);
     presets(session);
     backward_compat(entry, session);
+    post_chunk_guard(entry);
     timing(session, 0, false, false);
     timing(session, 1, false, false);
     timing(session, 3, false, false);
