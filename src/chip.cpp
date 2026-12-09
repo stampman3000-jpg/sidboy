@@ -74,7 +74,9 @@ void sid_chip_render(SidChip *chip, int16_t *out, int frames)
     if (frames <= 0) return;
     if (chip->classic) {
         // The clock stops after frames samples and leaves unused cycles in budget.
-        int budget = int(std::ceil(frames * chip->cycles_per_sample)) + 2;
+        const double cycles = frames * chip->cycles_per_sample;
+        const int whole = int(cycles);
+        int budget = (double(whole) < cycles ? whole + 1 : whole) + 2;
         const int produced = chip->classic->clock(budget, out, frames);
         std::fill(out + produced, out + frames, int16_t{0});
     } else {

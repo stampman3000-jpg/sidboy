@@ -47,6 +47,21 @@ struct SidSynth {
     uint32_t register_valid;
     bool dirty;
     bool arp_gate_open;
+    // Cached parameter/tempo derived values (updated on param/tempo change only).
+    double tick_period;
+    double mod_dt;
+    double lfo_inc[2];
+    float env_dt;
+    float env_attack_step;
+    float env_decay_step;
+    float env_release_step;
+    float voice_base_pw[3];
+    float voice_fine_offset[3];
+    uint8_t voice_reg4_base[3];
+    uint8_t voice_reg5[3];
+    uint8_t voice_reg6[3];
+    uint8_t filter_routes;
+    uint8_t filter_reg18;
 };
 
 static const double beat_lengths[] = {4, 2, 1, .5, 1.0/3.0, .25, 1.0/6.0, .125};
@@ -128,10 +143,69 @@ const SidParamRange sid_param_ranges[SB_PARAMS] = {
 #undef LFO_RANGES
 #undef MOD_RANGES
 
-static float clamp(float v, float lo, float hi) { return fminf(hi, fmaxf(lo, v)); }
-static int choice(const SidSynth *s, int p) { return (int)s->params[p]; }
-static int rounded(const SidSynth *s, int p) { return (int)lroundf(s->params[p]); }
-static int clamp_nibble(int v) { return v < 0 ? 0 : v > 15 ? 15 : v; }
+static inline float clamp(float v, float lo, float hi)
+{
+    if (!(v > lo)) return lo;
+    return v < hi ? v : hi;
+}
+static inline int choice(const SidSynth *s, int p) { return (int)s->params[p]; }
+static inline int rounded(const SidSynth *s, int p) { return (int)lroundf(s->params[p]); }
+static inline int clamp_nibble(int v) { return v < 0 ? 0 : v > 15 ? 15 : v; }
+
+static void apply_grit(int voice, float grit, int *waveform, int *sync, int *ring);
+
+static void update_cached_rates(SidSynth *s)
+{
+    s->tick_period = s->rate / s->params[SB_TICK];
+    s->mod_dt = 1.0 / s->params[SB_TICK];
+    s->env_dt = (float)(1000 * s->mod_dt);
+    s->env_attack_step = s->env_dt / s->params[SB_ENV_A];
+    s->env_decay_step = s->env_dt * (1 - s->params[SB_ENV_S]) / s->params[SB_ENV_D];
+    s->env_release_step = s->env_dt * s->release_level / s->params[SB_ENV_R];
+    for (int i = 0; i < 2; ++i) {
+        const int p = SB_LFO1 + 3*i;
+        const int sync = choice(s, p+2);
+        const double hz = sync ? s->bpm / (60 * beat_lengths[sync-1]) : s->params[p+1];
+        s->lfo_inc[i] = hz * s->mod_dt;
+    }
+}
+
+static void update_cached_params(SidSynth *s)
+{
+    static const float detune_sign[3] = {0.0f, -1.0f, 1.0f};
+    const float pw_offset = 20.47f * s->params[SB_PLAY_PW];
+    const float detune = s->params[SB_PLAY_DETUNE];
+    const float grit = s->params[SB_PLAY_GRIT];
+    const int atk_off = rounded(s, SB_PLAY_ATTACK);
+    const int dec_off = rounded(s, SB_PLAY_DECAY);
+    const int sus_off = rounded(s, SB_PLAY_SUSTAIN);
+    const int rel_off = rounded(s, SB_PLAY_RELEASE);
+    for (int i = 0; i < 3; ++i) {
+        const int p = SB_VOICE1 + 13*i;
+        s->voice_base_pw[i] = s->params[p+SB_WIDTH] + pw_offset;
+        s->voice_fine_offset[i] = .01f * (s->params[p+SB_FINE] + detune_sign[i]*detune);
+        int waveform = choice(s, p+SB_TRI)*0x10 | choice(s, p+SB_SAW)*0x20 |
+                       choice(s, p+SB_PULSE)*0x40 | choice(s, p+SB_NOISE)*0x80;
+        int sync = choice(s, p+SB_SYNC);
+        int ring = choice(s, p+SB_RING);
+        apply_grit(i, grit, &waveform, &sync, &ring);
+        s->voice_reg4_base[i] = (uint8_t)(waveform | 2*sync | 4*ring);
+        const int atk = clamp_nibble(choice(s, p+SB_ATTACK) + atk_off);
+        const int dec = clamp_nibble(choice(s, p+SB_DECAY) + dec_off);
+        const int sus = clamp_nibble(choice(s, p+SB_SUSTAIN) + sus_off);
+        const int rel = clamp_nibble(choice(s, p+SB_RELEASE) + rel_off);
+        s->voice_reg5[i] = (uint8_t)(16*atk + dec);
+        s->voice_reg6[i] = (uint8_t)(16*sus + rel);
+    }
+    s->filter_routes = (uint8_t)(choice(s,SB_ROUTE1) | 2*choice(s,SB_ROUTE2) | 4*choice(s,SB_ROUTE3));
+    const int fmode = choice(s, SB_PLAY_FILTER);
+    const int filter = fmode == SB_FILTER_LP ? 16
+                     : fmode == SB_FILTER_BP ? 32
+                     : fmode == SB_FILTER_HP ? 64
+                     : (16*choice(s,SB_LOW) | 32*choice(s,SB_BAND) | 64*choice(s,SB_HIGH));
+    s->filter_reg18 = (uint8_t)(filter | 15);
+    update_cached_rates(s);
+}
 
 void sid_defaults(float p[SB_PARAMS])
 {
@@ -197,6 +271,7 @@ SidSynth *sid_synth_create(double rate, SidBackend backend)
     for (int i = 0; i < 132; ++i)
         s->frequencies[i] = (float)(440.0 * (16777216.0 / (double)SID_CLOCK_HZ) * exp2((i-69)/12.0));
     sid_defaults(s->params);
+    update_cached_params(s);
     sid_synth_reset(s);
     return s;
 }
@@ -275,6 +350,7 @@ static void envelope_start(SidSynth *s)
 static void envelope_release(SidSynth *s)
 {
     s->release_level = s->envelope;
+    s->env_release_step = s->env_dt * s->release_level / s->params[SB_ENV_R];
     s->env_stage = ENV_RELEASE;
 }
 
@@ -334,6 +410,7 @@ void sid_synth_params(SidSynth *s, const float p[SB_PARAMS])
         }
     }
     if (s->params[SB_TICK] != previous_tick) s->tick_remaining = 0;
+    update_cached_params(s);
     s->dirty = true;
 }
 
@@ -345,6 +422,7 @@ void sid_synth_tempo(SidSynth *s, double bpm)
         s->gate_remaining *= s->bpm / bpm;
     }
     s->bpm = bpm;
+    update_cached_rates(s);
 }
 
 static void remove_note_from_order(SidSynth *s, int note)
@@ -420,19 +498,19 @@ void sid_synth_midi(SidSynth *s, uint8_t status, uint8_t a, uint8_t b)
     }
 }
 
-static void tick_envelope(SidSynth *s, float dt)
+static void tick_envelope(SidSynth *s)
 {
     switch (s->env_stage) {
         case ENV_IDLE: break;
         case ENV_ATTACK:
-            s->envelope += dt / s->params[SB_ENV_A];
+            s->envelope += s->env_attack_step;
             if (s->envelope >= 1) {
                 s->envelope = 1;
                 s->env_stage = ENV_DECAY;
             }
             break;
         case ENV_DECAY:
-            s->envelope -= dt * (1 - s->params[SB_ENV_S]) / s->params[SB_ENV_D];
+            s->envelope -= s->env_decay_step;
             if (s->envelope <= s->params[SB_ENV_S]) {
                 s->envelope = s->params[SB_ENV_S];
                 s->env_stage = ENV_SUSTAIN;
@@ -442,7 +520,7 @@ static void tick_envelope(SidSynth *s, float dt)
             s->envelope = s->params[SB_ENV_S];
             break;
         case ENV_RELEASE:
-            s->envelope -= dt * s->release_level / s->params[SB_ENV_R];
+            s->envelope -= s->env_release_step;
             if (s->envelope <= 0) {
                 s->envelope = 0;
                 s->env_stage = ENV_IDLE;
@@ -451,15 +529,13 @@ static void tick_envelope(SidSynth *s, float dt)
     }
 }
 
-static float tick_lfo(SidSynth *s, int i, double dt)
+static float tick_lfo(SidSynth *s, int i)
 {
     Lfo *lfo = &s->lfos[i];
     const int p = SB_LFO1 + 3*i;
-    const int sync = choice(s, p+2);
-    const double hz = sync ? s->bpm / (60 * beat_lengths[sync-1]) : s->params[p+1];
-    lfo->phase += hz * dt;
+    lfo->phase += s->lfo_inc[i];
     if (lfo->phase >= 1) {
-        lfo->phase -= floor(lfo->phase);
+        lfo->phase -= (lfo->phase >= 2.0) ? floor(lfo->phase) : 1.0;
         lfo->random = random_bipolar(s);
     }
     const float phase = (float)lfo->phase;
@@ -473,29 +549,32 @@ static float tick_lfo(SidSynth *s, int i, double dt)
 
 static void mod_tick(SidSynth *s)
 {
-    const double dt = 1.0 / s->params[SB_TICK];
-    tick_envelope(s, (float)(1000 * dt));
-    const float source[] = {0, tick_lfo(s, 0, dt), tick_lfo(s, 1, dt), s->envelope};
-    memset(s->mod, 0, sizeof(s->mod));
+    tick_envelope(s);
+    const float source[] = {0, tick_lfo(s, 0), tick_lfo(s, 1), s->envelope};
+    float next_mod[SB_DESTS];
+    memset(next_mod, 0, sizeof(next_mod));
     for (int p = SB_MOD1; p <= SB_MOD4; p += 3)
-        s->mod[choice(s, p+1)] += source[choice(s, p)] * s->params[p+2];
+        next_mod[choice(s, p+1)] += source[choice(s, p)] * s->params[p+2];
     const float pwm = source[1] * (0.85f * s->params[SB_PLAY_PWM]);
     if (pwm != 0.0f) {
-        s->mod[SB_DEST_PW1] += pwm;
-        s->mod[SB_DEST_PW2] += pwm;
-        s->mod[SB_DEST_PW3] += pwm;
+        next_mod[SB_DEST_PW1] += pwm;
+        next_mod[SB_DEST_PW2] += pwm;
+        next_mod[SB_DEST_PW3] += pwm;
     }
     const float lfo_filt = source[1] * (0.5f * s->params[SB_PLAY_LFO_FILT]);
-    if (lfo_filt != 0.0f) s->mod[SB_DEST_CUTOFF] += lfo_filt;
+    if (lfo_filt != 0.0f) next_mod[SB_DEST_CUTOFF] += lfo_filt;
     const float vib = source[2] * (s->params[SB_PLAY_VIBRATO] * (2.0f / 12.0f));
     if (vib != 0.0f) {
-        s->mod[SB_DEST_PITCH1] += vib;
-        s->mod[SB_DEST_PITCH2] += vib;
-        s->mod[SB_DEST_PITCH3] += vib;
+        next_mod[SB_DEST_PITCH1] += vib;
+        next_mod[SB_DEST_PITCH2] += vib;
+        next_mod[SB_DEST_PITCH3] += vib;
     }
     const float filt_env = source[3] * s->params[SB_PLAY_FILT_ENV];
-    if (filt_env != 0.0f) s->mod[SB_DEST_CUTOFF] += filt_env;
-    s->dirty = true;
+    if (filt_env != 0.0f) next_mod[SB_DEST_CUTOFF] += filt_env;
+    if (memcmp(s->mod, next_mod, sizeof(next_mod)) != 0) {
+        memcpy(s->mod, next_mod, sizeof(next_mod));
+        s->dirty = true;
+    }
 }
 
 static int arpeggio_note(SidSynth *s, int seq)
@@ -560,66 +639,45 @@ static void apply_grit(int voice, float grit, int *waveform, int *sync, int *rin
 
 static void apply_registers(SidSynth *s)
 {
-    static const float detune_sign[3] = {0.0f, -1.0f, 1.0f};
     const int model = choice(s, SB_MODEL);
     if (model != s->model) {
         sid_chip_model(s->chip, model);
         s->model = model;
     }
-    const float pw_offset = 20.47f * s->params[SB_PLAY_PW];
-    const float detune = s->params[SB_PLAY_DETUNE];
-    const float grit = s->params[SB_PLAY_GRIT];
-    const int atk_off = rounded(s, SB_PLAY_ATTACK);
-    const int dec_off = rounded(s, SB_PLAY_DECAY);
-    const int sus_off = rounded(s, SB_PLAY_SUSTAIN);
-    const int rel_off = rounded(s, SB_PLAY_RELEASE);
     for (int i = 0; i < 3; ++i) {
         const Voice *v = &s->voices[i];
         const int p = SB_VOICE1 + 13*i;
         const int addr = 7*i;
-        const int pw = (int)clamp(s->params[p+SB_WIDTH] + pw_offset + 2047*s->mod[SB_DEST_PW1+i], 0, 4095);
+        const int pw = (int)clamp(s->voice_base_pw[i] + 2047*s->mod[SB_DEST_PW1+i], 0, 4095);
         const float pitch = clamp(v->note + s->params[p+SB_TUNE]
-                                  + .01f*(s->params[p+SB_FINE] + detune_sign[i]*detune)
+                                  + s->voice_fine_offset[i]
                                   + s->pitch_bend + 12*s->mod[SB_DEST_PITCH1+i], 0, 130);
         const int octave_note = (int)pitch;
         const float lo = s->frequencies[octave_note];
         const float hi = s->frequencies[octave_note+1];
         const unsigned freq = v->note < 0 ? 0 : (unsigned)clamp(lo+(hi-lo)*(pitch-octave_note), 0, 65535);
-        int waveform = choice(s, p+SB_TRI)*0x10 | choice(s, p+SB_SAW)*0x20 |
-                       choice(s, p+SB_PULSE)*0x40 | choice(s, p+SB_NOISE)*0x80;
-        int sync = choice(s, p+SB_SYNC);
-        int ring = choice(s, p+SB_RING);
-        apply_grit(i, grit, &waveform, &sync, &ring);
-        const int atk = clamp_nibble(choice(s, p+SB_ATTACK) + atk_off);
-        const int dec = clamp_nibble(choice(s, p+SB_DECAY) + dec_off);
-        const int sus = clamp_nibble(choice(s, p+SB_SUSTAIN) + sus_off);
-        const int rel = clamp_nibble(choice(s, p+SB_RELEASE) + rel_off);
         write_register(s, addr, freq & 255);
         write_register(s, addr+1, freq >> 8);
         write_register(s, addr+2, pw & 255);
         write_register(s, addr+3, pw >> 8);
-        write_register(s, addr+5, 16*atk + dec);
-        write_register(s, addr+6, 16*sus + rel);
-        write_register(s, addr+4, waveform | (v->gate ? 1 : 0) | 2*sync | 4*ring);
+        write_register(s, addr+5, s->voice_reg5[i]);
+        write_register(s, addr+6, s->voice_reg6[i]);
+        write_register(s, addr+4, s->voice_reg4_base[i] | (v->gate ? 1 : 0));
     }
     const int cutoff = (int)clamp(s->params[SB_CUTOFF]+2047*s->mod[SB_DEST_CUTOFF], 0, 2047);
     const int resonance = (int)clamp(s->params[SB_RESONANCE]+15*s->mod[SB_DEST_RES], 0, 15);
-    const int routes = choice(s,SB_ROUTE1) | 2*choice(s,SB_ROUTE2) | 4*choice(s,SB_ROUTE3);
-    const int fmode = choice(s, SB_PLAY_FILTER);
-    const int filter = fmode == SB_FILTER_LP ? 16
-                     : fmode == SB_FILTER_BP ? 32
-                     : fmode == SB_FILTER_HP ? 64
-                     : (16*choice(s,SB_LOW) | 32*choice(s,SB_BAND) | 64*choice(s,SB_HIGH));
     write_register(s, 0x15, cutoff & 7);
     write_register(s, 0x16, cutoff >> 3);
-    write_register(s, 0x17, 16*resonance | routes);
-    write_register(s, 0x18, filter | 15);
+    write_register(s, 0x17, (uint8_t)(16*resonance | s->filter_routes));
+    write_register(s, 0x18, s->filter_reg18);
     s->dirty = false;
 }
 
-static int frames_until(double remain)
+static inline int frames_until(double remain)
 {
-    return remain <= 0 ? 1 : (int)ceil(remain);
+    if (remain <= 0.0) return 1;
+    const int whole = (int)remain;
+    return (double)whole < remain ? whole + 1 : whole;
 }
 
 void sid_synth_render(SidSynth *s, float *left, float *right, int frames)
@@ -635,7 +693,7 @@ void sid_synth_render(SidSynth *s, float *left, float *right, int frames)
         if (running && s->arp_remaining <= 0) sequence_step(s, seq);
         if (s->tick_remaining <= 0) {
             mod_tick(s);
-            s->tick_remaining += s->rate / s->params[SB_TICK];
+            s->tick_remaining += s->tick_period;
         }
         const bool retrigger = s->voices[0].retrigger || s->voices[1].retrigger || s->voices[2].retrigger;
         int n = frames_until(s->tick_remaining);
@@ -654,13 +712,21 @@ void sid_synth_render(SidSynth *s, float *left, float *right, int frames)
         sid_chip_render(s->chip, pcm, n);
         const float gain = clamp(s->params[SB_VOLUME] + s->mod[SB_DEST_VOLUME], 0, 1)
                          * (.85f/32768.0f);
-        for (int i = 0; i < n; ++i) {
-            const float sample = pcm[i]*gain;
-            if (left) left[i] = sample;
-            if (right) right[i] = sample;
+        if (left && right) {
+            for (int i = 0; i < n; ++i) {
+                const float sample = pcm[i]*gain;
+                left[i] = sample;
+                right[i] = sample;
+            }
+            left += n;
+            right += n;
+        } else if (left) {
+            for (int i = 0; i < n; ++i) left[i] = pcm[i]*gain;
+            left += n;
+        } else if (right) {
+            for (int i = 0; i < n; ++i) right[i] = pcm[i]*gain;
+            right += n;
         }
-        if (left) left += n;
-        if (right) right += n;
         frames -= n;
         s->tick_remaining -= n;
         if (running) {
