@@ -61,7 +61,7 @@ for arch in arm32 arm64; do
     fi
     buildarch="$arch"
     if [[ $arch == arm32 ]]; then buildarch=armv7; fi
-    docker run --rm --network none --platform "$platform" --user "$(id -u):$(id -g)" \
+    docker run --pull never --rm --network none --platform "$platform" --user "$(id -u):$(id -g)" \
       -v "$ROOT:/work" -v "$MPC_SDK:/sdk:ro" -w /work "$image" \
       make -j "$JOBS" "BUILD=build/$buildarch" "LIB=build/$buildarch/sidboy-$arch.so" \
       MPC_SDK=/sdk "TARGET_FLAGS=$flags" plugin
@@ -93,14 +93,12 @@ version = json.loads((folder / "plugin.json").read_text())["version"]
 PY
 python3 "$MPC_SDK/tools/validate.py" "$STAGE" --params build/params.json --strict
 mkdir -p "$ROOT/dist"
+archives="$(mktemp -d "$ROOT/dist/.sidboy-archives.XXXXXX")"
+trap 'rm -rf "$archives"' EXIT
 VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$PROJECT/plugin.json")"
 if [[ -n ${OPEN_MPC:-} ]]; then
     python3 "$OPEN_MPC/tools/sdk_release.py" "$STAGE" --version "$VERSION" \
-        --id sidboy --repo stampman3000-jpg/sidboy --license GPL-3.0-only --out "$ROOT/dist"
-    for arch in armv7 aarch64; do
-        python3 "$OPEN_MPC/tools/catalog_check.py" "$ROOT/dist/Sidboy-$VERSION-mpc-$arch.zip" \
-            --catalog --require-portable
-    done
+        --id sidboy --repo stampman3000-jpg/sidboy --license GPL-3.0-only --out "$archives"
 fi
 
 if [[ "$(uname -s)" == Darwin ]]; then
@@ -112,9 +110,6 @@ if [[ "$(uname -s)" == Darwin ]]; then
         make -j "$JOBS" "BUILD=build/$target" "LIB=build/$target/Sidboy" SHARED=-bundle \
             "TARGET_FLAGS=-arch $cpu -mmacosx-version-min=11.0" MPC_SDK="$MPC_SDK" plugin
         cp "build/$target/Sidboy" "$binary"
-        if codesign -dv "$binary" >/dev/null 2>&1; then
-            codesign --remove-signature "$binary"
-        fi
     done
     python3 - "$STAGE" <<'PYMAC'
 import json
@@ -136,12 +131,21 @@ for target in ("macOS-arm64", "macOS-intel64"):
     data[target] = bundle.as_posix()
 manifest.write_text(json.dumps(data, indent=2) + "\n")
 PYMAC
-fi
-python3 "$MPC_SDK/tools/validate.py" "$PROJECT" --params build/params.json --strict
-python3 "$MPC_SDK/tools/package.py" "$PROJECT" --out "$ROOT/dist" --allow-unsigned-desktop
-if [[ -n ${OPEN_MPC:-} && "$(uname -s)" == Darwin ]]; then
-    for arch in armv7 aarch64; do
-        python3 "$ROOT/tools/catalog_desktop.py" "$ROOT/dist/Sidboy-$VERSION-mpc-$arch.zip" \
-            "$STAGE" "$OPEN_MPC/tools/catalog_check.py"
+    for target in macOS-arm64 macOS-intel64; do
+        bundle="$STAGE/VST/$target/Sidboy.vst"
+        codesign --force --sign - "$bundle"
+        codesign --verify --strict "$bundle"
     done
 fi
+python3 "$MPC_SDK/tools/validate.py" "$PROJECT" --params build/params.json --strict
+python3 "$MPC_SDK/tools/package.py" "$PROJECT" --out "$archives" --allow-unsigned-desktop
+if [[ -n ${OPEN_MPC:-} ]]; then
+    for arch in armv7 aarch64; do
+        archive="$archives/Sidboy-$VERSION-mpc-$arch.zip"
+        if [[ "$(uname -s)" == Darwin ]]; then
+            python3 "$ROOT/tools/catalog_desktop.py" "$archive" "$STAGE"
+        fi
+        python3 "$OPEN_MPC/tools/catalog_check.py" "$archive" --catalog --require-portable
+    done
+fi
+mv "$archives"/*.zip "$ROOT/dist/"

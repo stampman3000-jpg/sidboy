@@ -22,21 +22,15 @@ after a manual edit so it reads the new entry.
 
 ## Mac desktop (advanced)
 
-Use MPC Desktop 3.10.2 or later and the combined SDK ZIP. Copy the plugin
-folder to `MPC 3/VST2 Plugins` inside your Documents folder. The Apple silicon
-and Intel bundles are unsigned. For plugins you trust, remove the quarantine
-attribute in Terminal before opening MPC Desktop:
+Use MPC Desktop 3.10.2 or later. Use the combined SDK ZIP or copy the plugin folder from `portable/` in either 1.1.0 catalogue ZIP. Copy the plugin folder into `MPC 3/VST2 Plugins` inside your Documents folder. Both Mac bundles come ad-hoc signed and have no Developer ID or notarization.
+
+If macOS blocks the downloaded plugin, remove quarantine in Terminal for plugins you trust:
 
 ```sh
 xattr -dr com.apple.quarantine "<your Documents folder>/MPC 3/VST2 Plugins/Stampman3000 - VST - Sidboy"
 ```
 
-On Apple silicon, macOS also requires an ad-hoc signature to load the ARM64
-bundle. Apply it to the trusted copy after removing quarantine:
-
-```sh
-codesign --force --sign - "<your Documents folder>/MPC 3/VST2 Plugins/Stampman3000 - VST - Sidboy/VST/macOS-arm64/Sidboy.vst"
-```
+Then choose **Tools > Rescan 'External' Plugins** or restart MPC Desktop.
 
 ## Convert existing JSON expansion banks
 

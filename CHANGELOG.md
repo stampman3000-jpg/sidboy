@@ -4,7 +4,7 @@ All notable changes to Sidboy are documented here.
 
 ## 1.1.0
 
-- Build with MPC Plugin Builder SDK 1.2 and provide Mac desktop layouts and unsigned Apple silicon and Intel bundles.
+- Build with MPC Plugin Builder SDK 1.2 and provide Mac desktop layouts and ad-hoc-signed Apple silicon and Intel bundles in the catalogue and combined SDK ZIPs.
 - Ship the 32 original factory sounds as ordered XPL presets. The offline converter migrates legacy JSON expansion banks to XPL.
 - Preserve the parameter registry, startup sound and full-chunk project recall.
 - Add a Track Edit browser icon and enlarge touchscreen controls and labels.
