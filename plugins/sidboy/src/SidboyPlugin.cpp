@@ -2,13 +2,11 @@
 // MPC parameter and program shell adapted from Stampman3000's MIT-licensed OP3000.
 #include "mpc_plugin.h"
 
-#include "bank_loader.h"
 #include "presets.h"
 #include "synth.h"
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -22,9 +20,9 @@ public:
     SidboyPlugin() : mpc::Plugin(makeInfo())
     {
         registerAllParams();
-        registerFactoryPresets();
-        registerExpansionPresets();
-        setProgram(0);
+        const auto startup = factory_presets().front().values;
+        for (int i = 0; i < numParams(); ++i)
+            set(i, startup[i]);
     }
 
     static mpc::PluginInfo makeInfo()
@@ -33,7 +31,7 @@ public:
         info.name = "Sidboy";
         info.vendor = "Stampman3000";
         info.uniqueId = MPC_FOURCC('S', 'b', '0', '1');
-        info.version = 101;
+        info.version = 110;
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -93,46 +91,10 @@ public:
     {
         if (host && host(nullptr, audioMasterVersion, 0, 0, nullptr, 0.0f) == 0)
             return nullptr;
-        auto* effect = mpc::detail::createEffect(new SidboyPlugin(), host);
-        if (effect)
-            effect->dispatcher = &dispatchHost;
-        return effect;
+        return mpc::detail::createEffect(new SidboyPlugin(), host);
     }
 
 private:
-    // MPC's Sounds browser sends effSetProgram right after effSetChunk when loading an .xpl preset.
-    // Guard against that immediate re-pick so the loaded .xpl state is not stomped by a factory program.
-    void noteChunkLoaded()
-    {
-        const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-        lastChunkLoadMs_.store(nowMs, std::memory_order_release);
-    }
-
-    bool shouldIgnorePostChunkSetProgram() const
-    {
-        const int64_t t = lastChunkLoadMs_.load(std::memory_order_acquire);
-        if (t <= 0) return false;
-        const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-        return (nowMs - t) < 500;
-    }
-
-    static VstIntPtr dispatchHost(AEffect* effect, VstInt32 opcode, VstInt32 index,
-                                  VstIntPtr value, void* ptr, float opt)
-    {
-        auto* plugin = static_cast<SidboyPlugin*>(mpc::detail::self(effect));
-        if (plugin) {
-            if (opcode == effSetChunk && ptr) {
-                const VstIntPtr ok = mpc::detail::dispatcher(effect, opcode, index, value, ptr, opt);
-                if (ok != 0) plugin->noteChunkLoaded();
-                return ok;
-            }
-            if (opcode == effSetProgram && plugin->shouldIgnorePostChunkSetProgram())
-                return 0;
-        }
-        return mpc::detail::dispatcher(effect, opcode, index, value, ptr, opt);
-    }
     void registerAllParams()
     {
         Patch p;
@@ -229,41 +191,9 @@ private:
         slider("play_filt_env", "Filter Env", "");
     }
 
-    void registerFactoryPresets()
-    {
-        for (const auto& program : factory_presets())
-            addProgram(program.name, {program.values.begin(), program.values.end()});
-    }
-
-    void registerExpansionPresets()
-    {
-        std::vector<BankParamSpec> specs;
-        specs.reserve(numParams());
-        for (int i = 0; i < numParams(); ++i) {
-            const auto& p = param(i);
-            specs.push_back({p.id, p.min, p.max, p.def, p.automatable});
-        }
-
-        SidboyBankLoader loader(std::move(specs));
-        loader.scanStandardLocations(mpc::detail::computePluginFolder());
-
-        for (const auto& bank : loader.banks()) {
-            std::vector<const ExpansionPreset*> sorted;
-            sorted.reserve(bank.presets.size());
-            for (const auto& bp : bank.presets) sorted.push_back(&bp);
-            std::stable_sort(sorted.begin(), sorted.end(),
-                             [](const ExpansionPreset* a, const ExpansionPreset* b) {
-                                 return a->category < b->category;
-                             });
-            for (const ExpansionPreset* bp : sorted)
-                addProgram(SidboyBankLoader::formatProgramLabel(*bp).c_str(), bp->values);
-        }
-    }
-
     std::unique_ptr<SidSynth, decltype(&sid_synth_destroy)> engine_{nullptr, sid_synth_destroy};
     std::atomic<bool> paramsDirty_{true};
     std::atomic<bool> resetPending_{false};
-    std::atomic<int64_t> lastChunkLoadMs_{0};
     double preparedRate_ = 0;
 };
 

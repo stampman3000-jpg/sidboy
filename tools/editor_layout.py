@@ -54,10 +54,10 @@ COLUMNS = (49, 349, 649, 949)
 COL_WIDTH = 282
 DIAL_FRAMES = 33
 DIAL_SIDES = {"dial": 66, "stack": 86, "hero": 118, "menu": 52}
-TOGGLE_SIZE = (68, 38)
-SEGMENT_SIZE = (78, 38)
+TOGGLE_SIZE = (68, 48)
+SEGMENT_SIZE = (78, 48)
 SEGMENT_GAP = 6
-AMOUNT_SIZE = (157, 42)
+AMOUNT_SIZE = (157, 48)
 AMOUNT_FRAMES = 33
 
 
@@ -85,7 +85,7 @@ def toggle_box(slot):
 def segment_boxes(slot, count):
     width, height = SEGMENT_SIZE
     group = centred(slot.box, count * (width + SEGMENT_GAP) - SEGMENT_GAP, height)
-    y = slot.box.bottom - height - 9 if slot.label else group.y
+    y = slot.box.bottom - height - 5 if slot.label else group.y
     return [Box(group.x + (width + SEGMENT_GAP) * i, y, width, height)
             for i in range(count)]
 
@@ -102,11 +102,11 @@ def title_point(slot):
     if slot.face == "stack":
         return (box.center[0], box.y + 15, "mm", 23)
     if slot.face == "radio":
-        return (box.x + 11, box.y + 16, "lm", 20)
+        return (box.x + 11, box.y + 16, "lm", 22)
     if slot.face == "toggle":
         return (box.x + (69 if slot.glyph else 11), box.center[1], "lm", 22)
     inset = 85 if slot.face == "dial" else 13
-    return (box.x + inset, box.center[1] - 20, "lm", 20)
+    return (box.x + inset, box.center[1] - 20, "lm", 22)
 
 
 def readout(slot):

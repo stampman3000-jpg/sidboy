@@ -90,7 +90,7 @@ PLAY_ROW_Y = (106, 232, 358, 484)
 PLAY_COL_X = (92, 384, 676, 968)
 PLAY_CELL_W = 276
 PLAY_CELL_H = 110
-PLAY_SEG_SIZE = (60, 38)
+PLAY_SEG_SIZE = (60, 48)
 PLAY_SEG_GAP = 4
 PLAY_FILTER_CHOICES = ("Patch", "LP", "BP", "HP")
 
@@ -405,21 +405,21 @@ def play_plate(destination):
     draw.line((226, 36, 226, 76), fill=INK_MUTED_RGBA, width=2)
     draw.text((244, 57), "PLAY", fill=INK_ACCENT_RGBA, font=font(22), anchor="lm")
     for _, title, (x, y, _, _) in PLAY_STATUS:
-        draw.text((x - 2, y - 12), title, fill=INK_MUTED_RGBA, font=font(14), anchor="lm")
+        draw.text((x - 2, y - 12), title, fill=INK_MUTED_RGBA, font=font(22), anchor="lm")
     draw.line((46, 94, 1234, 94), fill=INK_DARK_RGBA, width=2)
 
     for row_index, label in enumerate(PLAY_ROWS):
         ry = PLAY_ROW_Y[row_index]
-        draw.text((58, ry + PLAY_CELL_H // 2), label, fill=INK_ACCENT_RGBA, font=font(15), anchor="mm")
+        draw.text((58, ry + PLAY_CELL_H // 2), label, fill=INK_ACCENT_RGBA, font=font(22), anchor="mm")
 
     windows = [(x - 2, y, w + 2, h) for _, _, (x, y, w, h) in PLAY_STATUS]
     for control in PLAY_CONTROLS:
         x, y, w, h = control.bounds
-        draw.text((x + w - 10, y + 17), f"Q{control.qlink}", fill=INK_ACCENT_RGBA, font=font(14), anchor="rm")
+        draw.text((x + w - 10, y + 17), f"Q{control.qlink}", fill=INK_ACCENT_RGBA, font=font(22), anchor="rm")
         if control.face == "radio":
-            draw.text((x + 12, y + 23), control.title, fill=INK_DARK_RGBA, font=font(18), anchor="lm")
+            draw.text((x + 12, y + 23), control.title, fill=INK_DARK_RGBA, font=font(22), anchor="lm")
         else:
-            draw.text((x + 96, y + 27), control.title, fill=INK_DARK_RGBA, font=font(18), anchor="lm")
+            draw.text((x + 96, y + 27), control.title, fill=INK_DARK_RGBA, font=font(22), anchor="lm")
             engrave_scale(draw, control)
             vx, vy, vw, vh = control.value_bounds
             windows.append((vx - 2, vy, vw, vh))
@@ -553,7 +553,7 @@ def emblem(draw, name, x, y, width, height):
 
 
 def section_rule(draw, section):
-    text = font(19)
+    text = font(22)
     draw.text((section.x, section.y), section.title, fill=INK_ACCENT_RGBA, font=text, anchor="lm")
     start = section.x + round(draw.textlength(section.title, font=text)) + 18
     if section.glyph:
@@ -637,7 +637,7 @@ def editor_plate(panel, destination):
         draw.line((335, 120, 335, 563), fill=INK_MUTED_RGBA, width=2)
     if panel.link_source:
         draw.text((661, 523), f"FROM VOICE {panel.link_source}", fill=INK_MUTED_RGBA,
-                  font=font(18), anchor="lm")
+                  font=font(22), anchor="lm")
         draw.line((829, 524, 1231, 524), fill=INK_MUTED_RGBA, width=2)
 
     for section in panel.sections:
@@ -653,7 +653,7 @@ def editor_plate(panel, destination):
             x, y, anchor, size = title_point(slot)
             if slot.face == "stack" and slot.box.h <= 155:
                 y += 3
-            draw.text((x, y), slot.label, fill=INK_DARK_RGBA, font=font(max(15, size - 2)), anchor=anchor)
+            draw.text((x, y), slot.label, fill=INK_DARK_RGBA, font=font(max(22, size)), anchor=anchor)
         if slot.face in ("dial", "stack", "hero"):
             editor_scale(draw, slot)
         if slot.face in DIAL_SIDES or slot.face == "amount":
@@ -699,15 +699,15 @@ def _draw_hardware_key(size, on, label, font_size, is_toggle=False):
 def workbench_button(destination, on, choice=None):
     toggle = choice is None
     if toggle:
-        label, size, stem, fsize = ("ON" if on else "OFF"), TOGGLE_SIZE, "toggle", 16
+        label, size, stem, fsize = ("ON" if on else "OFF"), TOGGLE_SIZE, "toggle", 22
     else:
-        label, size, stem, fsize = choice, SEGMENT_SIZE, segment_stem(choice), 18 if len(choice) <= 5 else 16
+        label, size, stem, fsize = choice, SEGMENT_SIZE, segment_stem(choice), 22
     image = _draw_hardware_key(size, on, label, fsize, is_toggle=toggle)
     image.save(destination / f"wb-{stem}-{'on' if on else 'off'}.png", optimize=True)
 
 
 def play_mode_button(destination, on, choice):
-    fsize = 15 if len(choice) > 2 else 16
+    fsize = 22
     image = _draw_hardware_key(PLAY_SEG_SIZE, on, choice, fsize, is_toggle=False)
     image.save(destination / f"{play_mode_stem(choice)}-{'on' if on else 'off'}.png", optimize=True)
 
@@ -756,6 +756,16 @@ def make_sounds_tile():
         points = [((182 + x) * scale, round((34 + row * 17 + y * 8) * scale)) for x, y in shape]
         dr.line(points, fill=PLAY_VALUE_INK, width=2 * scale, joint="curve")
     return img.resize((w, h), Image.Resampling.LANCZOS)
+
+
+def make_trackedit_icon():
+    """Draw the round workbench icon at 4× for antialiased edges."""
+    image = Image.new("RGBA", (256, 256))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((4, 4, 251, 251), fill="#933b29", outline="#e1d5b9", width=8)
+    draw.polygon([(63, 106), (132, 106), (132, 71), (194, 128),
+                  (132, 185), (132, 150), (63, 150)], fill="white")
+    return image.resize((64, 64), Image.Resampling.LANCZOS)
 
 
 def main(destination, radio_choices=()):

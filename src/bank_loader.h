@@ -269,6 +269,16 @@ public:
         }
     }
 
+    void scanPack(const std::string& path, const std::string& name)
+    {
+        ExpansionBank bank{name, {}};
+        if (isDirectory(path))
+            loadBankFolder(path, "", bank, true);
+        else if (hasJsonExt(path))
+            loadJsonFile(path, name, "", bank.presets);
+        if (!bank.presets.empty()) mergeOrAddBank(std::move(bank));
+    }
+
     const std::vector<ExpansionBank>& banks() const { return banks_; }
 
     static std::string normalizeCategory(const std::string& raw)
@@ -364,22 +374,24 @@ private:
         banks_.push_back(std::move(bank));
     }
 
-    void loadBankFolder(const std::string& dir, const std::string& category, ExpansionBank& bank)
+    void loadBankFolder(const std::string& dir, const std::string& category, ExpansionBank& bank,
+                        bool preserveFolderName = false)
     {
         for (const auto& entry : listDirSorted(dir)) {
             if (entry.empty() || entry[0] == '.') continue;
             const std::string full = dir + "/" + entry;
             if (isDirectory(full)) {
                 const std::string subCat = category.empty() ? cleanBankName(entry) : category;
-                loadBankFolder(full, subCat, bank);
+                loadBankFolder(full, subCat, bank, preserveFolderName);
             } else if (hasJsonExt(entry)) {
-                loadJsonFile(full, bank.name, category, bank.presets);
+                loadJsonFile(full, bank.name, category, bank.presets, preserveFolderName);
             }
         }
     }
 
     void loadJsonFile(const std::string& path, const std::string& fallbackBankName,
-                      const std::string& fallbackCat, std::vector<ExpansionPreset>& targetList)
+                      const std::string& fallbackCat, std::vector<ExpansionPreset>& targetList,
+                      bool preserveFolderName = false)
     {
         if (!isRegularFile(path)) return;
         std::ifstream f(path, std::ios::in | std::ios::binary);
@@ -431,8 +443,12 @@ private:
                     packBank.presets.push_back(std::move(bp));
             }
 
-            if (!packBank.presets.empty())
+            if (preserveFolderName) {
+                targetList.insert(targetList.end(), std::make_move_iterator(packBank.presets.begin()),
+                                  std::make_move_iterator(packBank.presets.end()));
+            } else if (!packBank.presets.empty()) {
                 mergeOrAddBank(std::move(packBank));
+            }
             return;
         }
 

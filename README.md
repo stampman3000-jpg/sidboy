@@ -1,4 +1,4 @@
-# Sidboy 1.0.1
+# Sidboy 1.1.0
 
 Sidboy is an original GPL-3.0 MPC VST2 instrument built around one reSID chip.
 UID `Sb01`. The 6581 and 8580 share three oscillators, a hardware-style ADSR
@@ -20,18 +20,44 @@ copied folder. On Gen 2, use `pluginList-arm-64bit` and point it at
 `VST/sidboy-arm64.so`. The ARM64 build requires MPC OS 3.x. Restart the MPC
 after a manual edit so it reads the new entry.
 
-## What's new in 1.0.1
+## Mac desktop (advanced)
 
-- **Expansion preset banks:** Drop `.json` bank packs into `MPC Documents/Sidboy Banks/` on your MPC drive (or `Content/banks/` inside the plugin folder) and they appear after the 32 factory presets grouped by category (`Cat: Name`).
-- **Post-chunk program guard:** Ignores the immediate `effSetProgram` sent by MPC's Sounds browser for 500 ms after `effSetChunk`, so saved user and expansion presets are not stomped on load.
-- **Bit-exact ARM32 CPU optimizations:** Eliminated hot-path `libm` calls (`fminf`/`fmaxf`/`ceil`/`lroundf`) and per-tick divides in `src/synth.c` and `src/chip.cpp` while keeping all 32 factory presets and 1.0.0 saved chunks bit-identical.
-- **Sounds-tab tile:** Ships `Plugin Skins/browser_images/soundsmode.png` for the MPC Sounds browser.
+Use MPC Desktop 3.10.2 or later and the combined SDK ZIP. Copy the plugin
+folder to `MPC 3/VST2 Plugins` inside your Documents folder. The Apple silicon
+and Intel bundles are unsigned. For plugins you trust, remove the quarantine
+attribute in Terminal before opening MPC Desktop:
 
-## Expansion packs
+```sh
+xattr -dr com.apple.quarantine "<your Documents folder>/MPC 3/VST2 Plugins/Stampman3000 - VST - Sidboy"
+```
 
-1. Copy `.json` expansion bank files into `MPC Documents/Sidboy Banks/` at the root of the same drive that holds `VST2 Plugins` (this folder survives plugin updates). Sidboy also scans `<plugin folder>/Content/banks/` and `<plugin folder>/banks/`.
-2. Expansion presets are appended after the 32 factory presets, grouped by category as `Cat: Name`.
-3. **When to reload:** Banks are scanned once when a Sidboy instance is created (never on the audio thread). After copying or editing `.json` files in `Sidboy Banks/`, reload the plugin (open a fresh Sidboy track or reload the project) for new or updated presets to appear.
+On Apple silicon, macOS also requires an ad-hoc signature to load the ARM64
+bundle. Apply it to the trusted copy after removing quarantine:
+
+```sh
+codesign --force --sign - "<your Documents folder>/MPC 3/VST2 Plugins/Stampman3000 - VST - Sidboy/VST/macOS-arm64/Sidboy.vst"
+```
+
+## Convert existing JSON expansion banks
+
+Keep a backup of your JSON sources. Set `MPC_SDK` to the Builder SDK 1.2
+checkout, build the native plugin, then point the offline converter
+at your banks root, a single pack folder, or a JSON file. For example:
+
+```sh
+bash tools/build_all.sh --native-only
+python3 tools/convert_banks.py "/path/to/MPC Documents/Sidboy Banks" --out converted
+python3 tools/convert_banks.py "/path/to/My Pack" --out converted-pack
+```
+
+Use `--banks-root` for a collection directory with a custom name. Copy the
+generated `.xpl` files into the plugin folder's `Presets/` directory. Factory
+presets occupy 001–032. Convert packs together or choose separate `--start`
+values of 100 or higher when merging multiple exports.
+
+Projects saved with a full state chunk still recall their sound. A project
+saved with only an old program number cannot recall the removed VST program
+list.
 
 ## Tested
 
@@ -87,18 +113,18 @@ The next 16 add slower pads, soft keys, melodic leads and tuned patterns.
 
 Install Docker, a C/C++ compiler with C++20 support, Python 3.10+ and Pillow.
 Set `MPC_SDK` to a checkout of the [Akai MPC Plugin Builder SDK](https://github.com/inmusic-software/mpc-plugin-builder-sdk).
-The SDK revision used for the first build was
-`c2a720c87dd68cec2d95fe0382099f9b279c3707`.
+Use tag `v1.2` at revision `0e1866d2bb7d7527b4a1bde532aa754516bd0544`.
 
 ```sh
 make test
 MPC_SDK=/path/to/mpc-plugin-builder-sdk make test-plugin
-MPC_SDK=/path/to/mpc-plugin-builder-sdk bash tools/build_all.sh
+MPC_SDK=/path/to/mpc-plugin-builder-sdk OPEN_MPC=/path/to/open-mpc bash tools/build_all.sh
 ```
 
 The script builds and exercises a native VST with the SDK host simulator,
 draws the original screen plates, assembles the TUI and Q-Link maps, and
-builds and validates the local ZIP in `dist/`. GCC 11 on Debian Bullseye is
+stages the Factory XPLs and Mac layouts, and packages a combined SDK ZIP in
+`dist/`. With `OPEN_MPC` set it also builds the standalone catalogue archives. GCC 11 on Debian Bullseye is
 used for ARMv7 with `-O3 -march=armv7-a -mtune=cortex-a17 -mfpu=neon-vfpv4 -mfloat-abi=hard`.
 GCC 12 on Debian Bookworm is used for AArch64 with
 `-O3 -march=armv8-a -mtune=cortex-a55`. Both link libstdc++ and libgcc statically.
@@ -122,8 +148,8 @@ The MPC One budget of 25% of a core still requires a device measurement.
 `make bench` builds the standalone comparator. Run
 `build/native/bench_chip fast 3`, then repeat with `interp` and `fp`. The second
 argument is the sounding voice count. An optional third argument of `8580`
-selects that model. `make test-plugin` renders all presets and times the
-complete VST in the current build environment.
+selects that model. `make test-plugin` exercises the startup patch, checks state recall and times
+the complete VST in the current build environment.
 
 ## Licence
 

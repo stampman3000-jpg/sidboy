@@ -151,8 +151,8 @@ void backward_compat(AEffect *(*entry)(audioMasterCallback), Session& session)
     }
 
     // Build a legacy v2 "MPCP" chunk containing only pre-rework param IDs (no play_* entries),
-    // load it into a fresh instance, and verify exact parameter + audio parity with a fresh Tar Bass instance.
-    session.dispatch(effSetProgram, 0, 2); // Tar Bass
+    // load it into a fresh instance, and verify exact parameter + audio parity with a fresh startup instance.
+    session.dispatch(effSetProgram, 0, 2); // Legacy program selection is harmless
     void *chunk_ptr = nullptr;
     const VstIntPtr full_size = session.dispatch(effGetChunk, 0, 0, &chunk_ptr);
     require(chunk_ptr != nullptr && full_size > 16, "effGetChunk failed");
@@ -237,7 +237,7 @@ void post_chunk_guard(AEffect *(*entry)(audioMasterCallback))
 
     AEffect *src_inst = make_fresh();
     Session src_s{*src_inst};
-    src_s.dispatch(effSetProgram, 0, 2); // Tar Bass
+    src_s.dispatch(effSetProgram, 0, 2); // Legacy program selection is harmless
     src_s.param(SB_CUTOFF, 0.25f);
     const float saved_cutoff = src_inst->getParameter(src_inst, SB_CUTOFF);
 
@@ -259,15 +259,15 @@ void post_chunk_guard(AEffect *(*entry)(audioMasterCallback))
     require(std::fabs(after_immediate - saved_cutoff) < 1e-5f,
             "immediate effSetProgram stomped effSetChunk state");
 
-    // After 500 ms, effSetProgram must work normally again.
+    // The removed built-in bank cannot overwrite a saved chunk at any time.
     std::this_thread::sleep_for(std::chrono::milliseconds(550));
     dst_s.dispatch(effSetProgram, 0, 0);
     const float after_wait = dst_inst->getParameter(dst_inst, SB_CUTOFF);
-    require(std::fabs(after_wait - saved_cutoff) > 0.05f,
-            "effSetProgram remained blocked after 500 ms guard window");
+    require(std::fabs(after_wait - saved_cutoff) < 1e-5f,
+            "delayed effSetProgram stomped restored state");
 
     dst_s.dispatch(effClose);
-    std::puts("PASS 500 ms post-effSetChunk effSetProgram guard");
+    std::puts("PASS immediate and delayed effSetProgram preserve restored state");
 }
 
 void timing(Session& session, int voices, bool stress, bool model8580)
@@ -320,7 +320,7 @@ int main(int argc, char **argv)
     require(entry != nullptr, "missing VST plugin entry");
     AEffect *plugin = entry(host);
     require(plugin && plugin->uniqueID == 0x53623031 && plugin->numParams == SB_PARAMS &&
-            plugin->numPrograms >= 32 && plugin->numOutputs == 2, "unexpected Sidboy ABI");
+            plugin->numPrograms == 1 && plugin->numOutputs == 2, "unexpected Sidboy ABI");
     Session session{*plugin};
     session.dispatch(effSetSampleRate, 0, 0, nullptr, sample_rate);
     session.dispatch(effSetBlockSize, 0, frames);
