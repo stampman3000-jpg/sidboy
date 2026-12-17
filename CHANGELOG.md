@@ -6,6 +6,7 @@ All notable changes to Sidboy are documented here.
 
 - Build with MPC Plugin Builder SDK 1.2 and provide Mac desktop layouts and ad-hoc-signed Apple silicon and Intel bundles in the catalogue and combined SDK ZIPs.
 - Ship the 32 original factory sounds as ordered XPL presets. The offline converter migrates legacy JSON expansion banks to XPL.
+- `tools/bank_to_xpl` writes one JSON bank as `NNN-Pack-Preset.xpl` files in `Presets/`, numbered after Factory. `MPC Documents/Sidboy Banks` is not read. A catalogue upgrade replaces Factory `.xpl` files and keeps other presets in that folder.
 - Preserve the parameter registry, startup sound and full-chunk project recall.
 - Add a Track Edit browser icon and enlarge touchscreen controls and labels.
 

@@ -29,6 +29,8 @@ build/native/host_sim "$NATIVE" describe >build/registry.json
 build/native/host_sim "$NATIVE" dump >build/params.json
 cp build/params.json "$PROJECT/build/params.json"
 build/native/host_sim "$NATIVE" test --notes 48,55,60 --playing --block 256
+python3 tests/test_converter.py
+python3 tests/test_bank_to_xpl.py
 if [[ "${1:-}" == --native-only ]]; then
     exit 0
 fi

@@ -32,22 +32,26 @@ xattr -dr com.apple.quarantine "<your Documents folder>/MPC 3/VST2 Plugins/Stamp
 
 Then choose **Tools > Rescan 'External' Plugins** or restart MPC Desktop.
 
-## Convert existing JSON expansion banks
+## Expansion banks
 
-Keep a backup of your JSON sources. Set `MPC_SDK` to the Builder SDK 1.2
-checkout, build the native plugin, then point the offline converter
-at your banks root, a single pack folder, or a JSON file. For example:
+Sidboy reads presets from the plugin folder's `Presets/` directory. It does
+not read `MPC Documents/Sidboy Banks`. Factory files are `001-Factory-...`
+through `032-Factory-...`. An expansion pack is more `.xpl` files in that
+same folder. The MPC sorts the whole filename and shows the middle field as
+the folder, so a pack starts at `101` (`101-My Bank-Warm Bass.xpl`)
+and Factory stays the startup sound.
+
+Keep a backup of the JSON. Set `MPC_SDK`, build the native plugin, then:
 
 ```sh
 bash tools/build_all.sh --native-only
-python3 tools/convert_banks.py "/path/to/MPC Documents/Sidboy Banks" --out converted
-python3 tools/convert_banks.py "/path/to/My Pack" --out converted-pack
+python3 tools/bank_to_xpl "My Bank.json" converted --prefix 101 --pack "My Bank"
 ```
 
-Use `--banks-root` for a collection directory with a custom name. Copy the
-generated `.xpl` files into the plugin folder's `Presets/` directory. Factory
-presets occupy 001–032. Convert packs together or choose separate `--start`
-values of 100 or higher when merging multiple exports.
+Copy the `.xpl` files into `Presets/` beside Factory. A catalogue upgrade
+replaces `NNN-Factory-` files and leaves every other `.xpl` in place.
+`tools/convert_banks.py` still converts a banks root or several packs; those
+filenames also keep a category field.
 
 Projects saved with a full state chunk still recall their sound. A project
 saved with only an old program number cannot recall the removed VST program

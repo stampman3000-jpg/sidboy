@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Write one Sidboy JSON bank as flat .xpl files: NNN-Pack-Preset.xpl.
+
+The MPC lists Presets/*.xpl by sorting the whole filename and reads the second
+field as the folder. Factory files are 001-Factory-.... A prefix of 101 or
+higher keeps Factory first and shows the pack name on each sound. The plugin
+does not read MPC Documents/Sidboy Banks/.
+
+    tools/bank_to_xpl bank.json out-dir --prefix 101 --pack "My Bank"
+"""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("bank", type=Path, help="one legacy JSON bank")
+    parser.add_argument("out_dir", type=Path, help="new directory for the .xpl files")
+    parser.add_argument("--prefix", type=int, required=True, help="first preset number (101 or higher)")
+    parser.add_argument("--pack", required=True, help="folder name written into each filename")
+    args = parser.parse_args()
+    sdk_root = os.environ.get("MPC_SDK")
+    if not sdk_root or not (Path(sdk_root) / "tools/presets.py").is_file():
+        parser.error("set MPC_SDK to the MPC Plugin Builder SDK 1.2 checkout")
+    if not args.bank.is_file():
+        parser.error(f"expected a JSON bank: {args.bank}")
+    sys.path.insert(0, str(Path(sdk_root) / "tools"))
+    import presets as sdk
+    sdk.SDK_TOOLS_DIR = str(ROOT / "build/native")
+    from convert_banks import export_banks
+    try:
+        count = export_banks([args.bank.resolve()], args.out_dir, args.prefix, sdk, flat_pack=args.pack)
+    except (OSError, ValueError, subprocess.SubprocessError, sdk.PresetError) as error:
+        parser.exit(1, f"Sidboy bank conversion failed: {error}\n")
+    print(f"{count} presets in {args.out_dir}")
+    print(f"parameters: every stored value matches the legacy bank ({count} presets)")
+
+
+if __name__ == "__main__":
+    main()

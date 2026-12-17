@@ -41,7 +41,22 @@ def read_banks(sources, work, sdk, registry):
     return json.loads(result.stdout)
 
 
-def export_banks(sources, output, first_number, sdk):
+def _close(got, expected):
+    got, expected = float(got), float(expected)
+    return abs(got - expected) <= 1e-3 * max(1.0, abs(got), abs(expected))
+
+
+def check_preset_values(path, expected, params, sdk):
+    values, _ = sdk.parse_chunk(sdk.fxb_unwrap(sdk.read_xpl(path)["state"])[3])
+    ids = [p["id"] for p in params]
+    if list(values) != ids:
+        raise ValueError(f"{path.name} does not store Sidboy's parameter list")
+    for pid, exp in zip(ids, expected):
+        if not _close(values[pid], exp):
+            raise ValueError(f"{path.name} {pid}: file has {values[pid]}, loader has {exp}")
+
+
+def export_banks(sources, output, first_number, sdk, flat_pack=None):
     if output.exists() or output.is_symlink():
         raise ValueError(f"choose a new export directory: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -66,13 +81,20 @@ def export_banks(sources, output, first_number, sdk):
             raise ValueError("choose a start number of at least 100 with room for the whole bank at the same digit width")
 
         entries = []
+        pack_folder = clean_name(flat_pack, "Pack") if flat_pack else ""
+        if pack_folder.lower() == "factory":
+            raise ValueError("pack name cannot be Factory")
         for number, sound in enumerate(sounds, first_number):
-            pack = clean_name(sound["group"], "Pack")
-            category = clean_name(sound["folder"], "") if sound["folder"] != "User" else ""
-            entry = {"number": number, "folder": category or pack,
-                     "name": clean_name(sound["name"], "Preset")}
-            if category:
-                entry["group"] = pack
+            if pack_folder:
+                entry = {"number": number, "folder": pack_folder,
+                         "name": clean_name(sound["name"], "Preset")}
+            else:
+                pack = clean_name(sound["group"], "Pack")
+                category = clean_name(sound["folder"], "") if sound["folder"] != "User" else ""
+                entry = {"number": number, "folder": category or pack,
+                         "name": clean_name(sound["name"], "Preset")}
+                if category:
+                    entry["group"] = pack
             entries.append(entry)
         # Reuse the SDK's filename rules and duplicate checks. Pass the legacy
         # raw values straight to its host below so fractional discrete inputs
@@ -95,6 +117,10 @@ def export_banks(sources, output, first_number, sdk):
             path = stage / (entry["stem"] + ".xpl")
             with path.open("x", encoding="utf-8", newline="\n") as file:
                 file.write(sdk.xpl_text(manifest, uid, fingerprint, entry["name"], state))
+        if pack_folder:
+            ids = registry["params"]
+            for entry, sound in zip(resolved, sounds, strict=True):
+                check_preset_values(stage / (entry["stem"] + ".xpl"), sound["values"], ids, sdk)
 
         # Reserve the destination before publishing the complete staged export.
         output.mkdir()
