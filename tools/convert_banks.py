@@ -56,6 +56,10 @@ def check_preset_values(path, expected, params, sdk):
             raise ValueError(f"{path.name} {pid}: file has {values[pid]}, loader has {exp}")
 
 
+def factory_count():
+    return len(json.loads((PROJECT / "presets/presets.json").read_text(encoding="utf-8"))["presets"])
+
+
 def export_banks(sources, output, first_number, sdk, flat_pack=None):
     if output.exists() or output.is_symlink():
         raise ValueError(f"choose a new export directory: {output}")
@@ -67,34 +71,28 @@ def export_banks(sources, output, first_number, sdk, flat_pack=None):
     if uid != vst["uniqueID"] or registry["programs"]:
         raise ValueError("build the SDK 1.2 Sidboy native library before converting")
 
+    min_start = factory_count() + 1
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         work = Path(temp)
         sounds = read_banks(sources, work, sdk, registry)
         if not sounds:
             raise ValueError("the supplied files and bank roots contained no legacy presets")
         if first_number is None:
-            first_number = 100
-            while first_number + len(sounds) - 1 >= first_number * 10:
-                first_number *= 10
+            first_number = min_start
         last_number = first_number + len(sounds) - 1
-        if not 100 <= first_number <= last_number <= 99999 or len(str(first_number)) != len(str(last_number)):
-            raise ValueError("choose a start number of at least 100 with room for the whole bank at the same digit width")
+        if not min_start <= first_number <= last_number <= 99999:
+            raise ValueError(f"choose a start number of at least {min_start} with room for the whole bank")
 
         entries = []
         pack_folder = clean_name(flat_pack, "Pack") if flat_pack else ""
         if pack_folder.lower() == "factory":
             raise ValueError("pack name cannot be Factory")
         for number, sound in enumerate(sounds, first_number):
-            if pack_folder:
-                entry = {"number": number, "folder": pack_folder,
-                         "name": clean_name(sound["name"], "Preset")}
-            else:
-                pack = clean_name(sound["group"], "Pack")
-                category = clean_name(sound["folder"], "") if sound["folder"] != "User" else ""
-                entry = {"number": number, "folder": category or pack,
-                         "name": clean_name(sound["name"], "Preset")}
-                if category:
-                    entry["group"] = pack
+            folder = pack_folder or clean_name(sound["group"], "Pack")
+            if folder.lower() == "factory":
+                raise ValueError("pack name cannot be Factory")
+            entry = {"number": number, "folder": folder,
+                     "name": clean_name(sound["name"], "Preset")}
             entries.append(entry)
         # Reuse the SDK's filename rules and duplicate checks. Pass the legacy
         # raw values straight to its host below so fractional discrete inputs
@@ -138,7 +136,7 @@ def main():
     parser.add_argument("--banks-root", action="store_true",
                         help="treat every supplied directory as a collection of packs")
     parser.add_argument("--out", required=True, type=Path, help="new directory for the converted XPL files")
-    parser.add_argument("--start", type=int, help="first preset number (default 100, or wider for a large bank)")
+    parser.add_argument("--start", type=int, help="first preset number (default: 33, right after Factory; pass to stack packs)")
     args = parser.parse_args()
 
     sdk_root = os.environ.get("MPC_SDK")

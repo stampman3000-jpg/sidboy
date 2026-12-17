@@ -31,14 +31,14 @@ class ConverterTest(unittest.TestCase):
                 target = work / output
                 subprocess.run([sys.executable, ROOT / "tools/convert_banks.py",
                                 source, "--out", target], cwd=ROOT, check=True)
-                return sorted(path.name.split("-", 1)[1] for path in target.glob("*.xpl"))
+                return sorted(path.name for path in target.glob("*.xpl"))
 
             self.assertEqual(convert(banks, "root"),
-                             ["File Pack-Misc-Pick.xpl", "Folder Pack-One.xpl", "Folder Pack-Two.xpl"])
+                             ["033-File Pack-Pick.xpl", "034-Folder Pack-Two.xpl", "035-Folder Pack-One.xpl"])
             self.assertEqual(convert(folder, "folder"),
-                             ["Folder Pack-One.xpl", "Folder Pack-Two.xpl"])
-            self.assertEqual(convert(pack, "file"), ["File Pack-Misc-Pick.xpl"])
-            self.assertEqual(convert(single, "single"), ["One-One.xpl"])
+                             ["033-Folder Pack-Two.xpl", "034-Folder Pack-One.xpl"])
+            self.assertEqual(convert(pack, "file"), ["033-File Pack-Pick.xpl"])
+            self.assertEqual(convert(single, "single"), ["033-One-One.xpl"])
 
 
 if __name__ == "__main__":

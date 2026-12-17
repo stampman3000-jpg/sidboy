@@ -26,14 +26,18 @@ def main():
         src.write_text(json.dumps(bank))
         out = work / "out"
         subprocess.run([sys.executable, ROOT / "tools/bank_to_xpl", src, out,
-                        "--prefix", "101", "--pack", "Demo"], check=True)
+                        "--pack", "Demo"], check=True)
         files = sorted(out.glob("*.xpl"))
-        assert [p.name for p in files] == ["101-Demo-Kept.xpl"]
+        assert [p.name for p in files] == ["033-Demo-Kept.xpl"]
         parts = presets.parse_preset_filename(files[0].stem)
-        assert parts["folder"] == "Demo" and parts["group"] == "" and parts["name"] == "Kept"
+        assert parts["number"] == 33 and parts["folder"] == "Demo" and parts["group"] == "" and parts["name"] == "Kept"
         values, _ = presets.parse_chunk(presets.fxb_unwrap(presets.read_xpl(files[0])["state"])[3])
         assert abs(values["cutoff"] - 1450) < 1e-2
-    print("PASS  bank_to_xpl names the pack, skips pick:false, and keeps cutoff")
+        out2 = work / "out2"
+        subprocess.run([sys.executable, ROOT / "tools/bank_to_xpl", src, out2,
+                        "--start", "57", "--pack", "Second"], check=True)
+        assert [p.name for p in sorted(out2.glob("*.xpl"))] == ["057-Second-Kept.xpl"]
+    print("PASS  bank_to_xpl names the pack, skips pick:false, starts at 033, and supports --start")
 
 
 if __name__ == "__main__":

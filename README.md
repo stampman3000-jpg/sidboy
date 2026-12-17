@@ -37,21 +37,25 @@ Then choose **Tools > Rescan 'External' Plugins** or restart MPC Desktop.
 Sidboy reads presets from the plugin folder's `Presets/` directory. It does
 not read `MPC Documents/Sidboy Banks`. Factory files are `001-Factory-...`
 through `032-Factory-...`. An expansion pack is more `.xpl` files in that
-same folder. The MPC sorts the whole filename and shows the middle field as
-the folder, so a pack starts at `101` (`101-My Bank-Warm Bass.xpl`)
-and Factory stays the startup sound.
+same folder. The MPC sorts the whole filename, shows the middle field as the
+folder, and stops its scrollable preset list at any gap in the numbers, so a
+pack starts at `033` with no gap (`033-My Bank-Warm Bass.xpl`). Pass `--start`
+when stacking another pack after an existing one.
 
 Keep a backup of the JSON. Set `MPC_SDK`, build the native plugin, then:
 
 ```sh
 bash tools/build_all.sh --native-only
-python3 tools/bank_to_xpl "My Bank.json" converted --prefix 101 --pack "My Bank"
+python3 tools/bank_to_xpl "My Bank.json" converted --pack "My Bank"
+python3 tools/bank_to_xpl "Second Bank.json" converted-2 --pack "Second Bank" --start 57
 ```
 
 Copy the `.xpl` files into `Presets/` beside Factory. A catalogue upgrade
-replaces `NNN-Factory-` files and leaves every other `.xpl` in place.
-`tools/convert_banks.py` still converts a banks root or several packs; those
-filenames also keep a category field.
+replaces only the `.xpl` files that ship in the zip and leaves every other
+`.xpl` in place. Note: a future release adding factory presets would collide
+with pack numbers, so new factory presets should be appended at the end or
+packs renumbered. `tools/convert_banks.py` still converts a banks root or
+several packs (`NNN-Pack-Name.xpl`).
 
 Projects saved with a full state chunk still recall their sound. A project
 saved with only an old program number cannot recall the removed VST program
